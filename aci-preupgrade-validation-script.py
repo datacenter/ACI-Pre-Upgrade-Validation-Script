@@ -9535,6 +9535,186 @@ def vzany_svcgraph_stretched_vrf_check(cversion, tversion, **kwargs):
                   recommended_action=recommended_action, doc_url=doc_url)
 
 
+@check_wrapper(check_title='ESG Service EPG Selector Consistency')
+def esg_lifctx_selector_consistency_check(cversion, tversion, **kwargs):
+    """Report graphs that fail to apply after 6.3(1) because of the ESG validation fix (CSCwv51642).
+
+    Terms: LIfCtx = vnsLIfCtx (Service EPG, a connector of a device selection policy vnsLDevCtx).
+    LIfCtxs on the same vnsLDevVip and BD share one pcTag and must be selected by the same ESG or none.
+
+    Before CSCwv51642, validateLIfCtxEsg was called twice for lLIfCtxMo2 (a copy-paste bug) instead of once
+    for each of lLIfCtxMo1 and lLIfCtxMo2.  findVnsLIfCtx iterates an unordered_map keyed by the binary RN
+    buffer hash (MurmurHash3), so the mapping of lLIfCtxMo1/lLIfCtxMo2 to consumer/provider depends on the
+    hash of each connector name and is not alphabetical.  The fix validates both legs, so after upgrade any
+    mismatch on either leg will raise a fault.  This check therefore examines both legs of every device
+    context.
+
+    Queries (3 flat class queries, no subtree or per-object queries):
+        fvLIfCtxSelector  dn=<ESG DN>/lifctxselector-[<LIfCtx DN>], matchLIfCtxDn=<LIfCtx DN>
+        vnsRsLIfCtxToBD   dn=<LIfCtx DN>/rsLIfCtxToBD,  tDn=<BD DN>
+        vnsRsLIfCtxToLIf  dn=<LIfCtx DN>/rsLIfCtxToLIf, tDn=<vnsLDevVip DN>/lIf-<name> (or an imported vnsLDevIf LIf)
+    All relations are derived from these DNs with string operations.
+
+    Data structures (L = number of LIfCtxs, S = number of selectors, D = number of device selection policies):
+        lifctx_esgs      {LIfCtx DN: set(ESG DN)}          from fvLIfCtxSelector, O(S)
+        lifctx_bd        {LIfCtx DN: BD DN}                from vnsRsLIfCtxToBD, O(L)
+        lifctx_ldev      {LIfCtx DN: vnsLDevVip DN}        from vnsRsLIfCtxToLIf, O(L); imported devices skipped
+        ldevctx_lifctxs  {vnsLDevCtx DN: [LIfCtx DN]}      from vnsRsLIfCtxToLIf, O(L); parent DN of each LIfCtx
+        groups           {(vnsLDevVip DN, BD DN): [LIfCtx DN]}  LIfCtxs sharing one pcTag, O(L)
+
+    Walk: for each device selection policy (D, sorted), take its first two LIfCtxs by name. If both have a BD,
+    compare each one with every LIfCtx in its (device, BD) group. Each lookup is a dict access. Total
+    O(S + L + D log D + sum of the group sizes of both LIfCtxs); the last term is 2 * D * G in the worst
+    case, where G is the number of LIfCtxs on one device and BD.
+    """
+    result = PASS
+    headers = ["Tenant", "Contract", "Service Graph", "Node", "Connector", "Device", "Bridge Domain", "ESG", "Other ESGs on Device/BD"]
+    data = []
+    unformatted_headers = ["DN of vnsLIfCtx", "Device", "Bridge Domain", "ESG", "Other ESGs on Device/BD"]
+    unformatted_data = []
+    recommended_action = (
+        "Before upgrading, select every Service EPG (vnsLIfCtx) that uses the listed device and BD with the same ESG, "
+        "or remove the ESG selector from all of them."
+    )
+    doc_url = "https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#esg-service-epg-selector-consistency"
+
+    if not tversion:
+        return Result(result=MANUAL, msg=TVER_MISSING, doc_url=doc_url)
+
+    # The ESG Service EPG selector exists from 5.2(4), and both LIfCtx legs are validated from 6.3(1)
+    # (CSCwv51642). Current versions 6.3(1) or later are checked too: an affected graph stays applied until
+    # it is re-rendered, and the upgrade can trigger the re-render.
+    if cversion.older_than("5.2(4a)") or tversion.older_than("6.3(1a)"):
+        return Result(result=NA, msg=VER_NOT_AFFECTED, doc_url=doc_url)
+
+    # Step 1: Build lifctx_esgs {LIfCtx DN: set(ESG DN)} — which ESGs select each LIfCtx.
+    # fvLIfCtxSelector DN format: <ESG DN>/lifctxselector-[<LIfCtx DN>]
+    # We extract the ESG DN (everything before "/lifctxselector-") and the LIfCtx DN (from matchLIfCtxDn).
+    # If no selectors exist at all, there can be no ESG mismatch — return PASS early.
+    lifctx_esgs = defaultdict(set)
+    for selector in icurl("class", "fvLIfCtxSelector.json"):
+        attrs = selector["fvLIfCtxSelector"]["attributes"]
+        lifctx_dn = attrs.get("matchLIfCtxDn", "")
+        esg_dn = attrs["dn"].split("/lifctxselector-", 1)[0]
+        if lifctx_dn:
+            lifctx_esgs[lifctx_dn].add(esg_dn)
+    if not lifctx_esgs:
+        return Result(result=PASS, msg="No ESG Service EPG selectors found.", doc_url=doc_url)
+
+    # Step 2: Build lifctx_bd {LIfCtx DN: BD DN} — which BD each LIfCtx is attached to.
+    # vnsRsLIfCtxToBD DN format: <LIfCtx DN>/rsLIfCtxToBD, tDn = <BD DN>.
+    # LIfCtxs without a BD relation (e.g. L3Out connectors) are absent from this dict; APIC does not
+    # validate them (validateLIfCtxRelnCount skips when it cannot resolve the BD).
+    lifctx_bd = {}
+    for rs in icurl("class", "vnsRsLIfCtxToBD.json"):
+        attrs = rs["vnsRsLIfCtxToBD"]["attributes"]
+        lifctx_bd[attrs["dn"].rsplit("/rsLIfCtxToBD", 1)[0]] = attrs.get("tDn", "")
+
+    # Step 3: Build two maps from vnsRsLIfCtxToLIf (each LIfCtx points to a vnsLIf on the device):
+    #   lifctx_ldev      {LIfCtx DN: vnsLDevVip DN}  — which physical/virtual device this LIfCtx uses
+    #   ldevctx_lifctxs  {vnsLDevCtx DN: [LIfCtx DN]} — all LIfCtxs under each device selection policy
+    #
+    # vnsRsLIfCtxToLIf tDn format: <vnsLDevVip DN>/lIf-<name>  (or <vnsLDevIf DN>/lIf-<name> for imports).
+    # We extract the parent device DN with a regex.  Imported devices (vnsLDevIf) don't match the vnsLDevVip
+    # pattern, so they are excluded from lifctx_ldev — APIC does not validate imported-device LIfCtxs.
+    # ldevctx_lifctxs includes all LIfCtxs (even those without a BD) because we need to know the full set
+    # of connectors per device context to decide whether both legs have a BD (Step 5's skip condition).
+    lifctx_ldev = {}
+    ldevctx_lifctxs = defaultdict(list)
+    for rs in icurl("class", "vnsRsLIfCtxToLIf.json"):
+        attrs = rs["vnsRsLIfCtxToLIf"]["attributes"]
+        lifctx_dn = attrs["dn"].rsplit("/rsLIfCtxToLIf", 1)[0]
+        # Parent of lIfCtx-c-<conn> is the ldevCtx DN
+        ldevctx_lifctxs[lifctx_dn.rsplit("/lIfCtx-", 1)[0]].append(lifctx_dn)
+        m = re.match(r"(uni/tn-[^/]+/lDevVip-[^/]+)/lIf-", attrs.get("tDn", ""))
+        if m:
+            lifctx_ldev[lifctx_dn] = m.group(1)
+
+    # Step 4: Build groups {(vnsLDevVip DN, BD DN): [LIfCtx DN]} — LIfCtxs that share one pcTag.
+    # APIC's validateLIfCtxEsg resolves a LIfCtx's BD, then walks fvRtLIfCtxToBD to find every other LIfCtx
+    # on the same BD, filtering to those on the same vnsLDevVip.  All such LIfCtxs share one pcTag, so they
+    # must have the same ESG.  We build this grouping from our two maps above.
+    groups = defaultdict(list)
+    for lifctx_dn, bd_dn in lifctx_bd.items():
+        ldev_dn = lifctx_ldev.get(lifctx_dn)
+        if bd_dn and ldev_dn:
+            groups[(ldev_dn, bd_dn)].append(lifctx_dn)
+
+    def esg_names(esg_dns):
+        """Human-readable ESG names from a set of ESG DNs.  Returns '-' when the set is empty (no ESG)."""
+        return ", ".join(sorted(e.split("/esg-", 1)[-1] for e in esg_dns)) or "-"
+
+    # Step 5: compare each LIfCtx against its (device, BD) group.
+    #
+    # APIC's validateLIfCtxEsg walks both LIfCtxs of a device context (after CSCwv51642).  For each LIfCtx it
+    # looks up the BD, finds every other LIfCtx on the same vnsLDevVip and BD (they share one pcTag), and
+    # requires them all to have the same ESG selection.  We replicate that walk here: for each device context
+    # take its first two LIfCtxs by name (a device context always has exactly two—consumer and provider), skip
+    # if either lacks a BD (APIC skips those too), then compare each one's ESG set against the whole group.
+    # A device context with only one LIfCtx on a BD cannot have a cross-graph mismatch and is also skipped.
+    #
+    # "reported" avoids duplicate rows: a LIfCtx can appear in multiple device contexts (one per contract)
+    # but its (device, BD, ESG) tuple is the same regardless of which contract's LDevCtx we reach it from.
+    lifctx_regex = r"uni/tn-(?P<tn>[^/]+)/ldevCtx-c-(?P<contract>.+?)-g-(?P<graph>.+?)-n-(?P<node>.+?)/lIfCtx-c-(?P<conn>.+)$"
+    reported = set()
+    for ldevctx_dn in sorted(ldevctx_lifctxs):
+        # Take the first two LIfCtxs by connector name.  A two-arm service graph always has exactly two
+        # (e.g. lIfCtx-c-consumer and lIfCtx-c-provider, though the names are user-defined).
+        first_two = sorted(ldevctx_lifctxs[ldevctx_dn])[:2]
+
+        # APIC skips validation when either LIfCtx has no BD (e.g. L3Out connectors).  The check at
+        # validateLIfCtxRelnCount returns early when fewer than 2 LIfCtxs have a BD.
+        if len(first_two) < 2 or not all(lifctx_bd.get(dn) for dn in first_two):
+            continue
+
+        # Check both legs.  For each LIfCtx, look up its (device, BD) group and compare ESG sets.
+        for lifctx_dn in first_two:
+            if lifctx_dn in reported:
+                continue
+            ldev_dn = lifctx_ldev.get(lifctx_dn)
+            if not ldev_dn:
+                continue  # imported device (vnsLDevIf); APIC does not validate these
+            bd_dn = lifctx_bd[lifctx_dn]
+
+            # This LIfCtx's ESG set (empty frozenset = no ESG selector).
+            esgs = frozenset(lifctx_esgs.get(lifctx_dn, ()))
+
+            # Collect distinct ESG-name strings from every *other* LIfCtx in the same (device, BD) group
+            # whose ESG set differs from ours.  Any difference means a mismatch that APIC will fault on.
+            others = sorted(set(
+                esg_names(lifctx_esgs.get(dn, ())) for dn in groups[(ldev_dn, bd_dn)]
+                if frozenset(lifctx_esgs.get(dn, ())) != esgs
+            ))
+            if not others:
+                continue  # all peers have the same ESG selection — no mismatch
+
+            reported.add(lifctx_dn)
+
+            # Format output: extract human-readable fields from the LIfCtx DN.
+            device = ldev_dn.split("/lDevVip-", 1)[1]
+            bd_m = re.match(r"uni/tn-([^/]+)/BD-(.+)$", bd_dn)
+            bd = "{}:{}".format(bd_m.group(1), bd_m.group(2)) if bd_m else bd_dn
+            m = re.match(lifctx_regex, lifctx_dn)
+            if not m:
+                # DN did not match the expected format; report raw DN in unformatted_data
+                unformatted_data.append([lifctx_dn, device, bd, esg_names(esgs), "; ".join(others)])
+                continue
+            data.append([m.group("tn"), m.group("contract"), m.group("graph"), m.group("node"), m.group("conn"),
+                         device, bd, esg_names(esgs), "; ".join(others)])
+
+    if data or unformatted_data:
+        result = FAIL_O
+    return Result(
+        result=result,
+        headers=headers,
+        data=data,
+        unformatted_headers=unformatted_headers,
+        unformatted_data=unformatted_data,
+        recommended_action=recommended_action,
+        doc_url=doc_url,
+    )
+
+
 @check_wrapper(check_title="App Center deprecation when crossing 6.1(2)")
 def app_center_deprecation_check(cversion, tversion, **kwargs):
     headers = ["Application", "Application ID", "Status", "Upgrade Impact", "Recommended Action"]
@@ -9721,6 +9901,7 @@ class CheckManager:
         apic_connected_port_vlan_override_check,
         nxos_ipn_multicast_rpf_defect_check,
         vzany_svcgraph_stretched_vrf_check,
+        esg_lifctx_selector_consistency_check,
         app_center_deprecation_check,
     ]
     ssh_checks = [
