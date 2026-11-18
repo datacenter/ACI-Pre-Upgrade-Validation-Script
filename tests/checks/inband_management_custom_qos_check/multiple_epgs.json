@@ -1,0 +1,43 @@
+{
+  "mgmtInB.json?rsp-subtree=children&rsp-subtree-class=fvRsCustQosPol": [
+    {
+      "mgmtInB": {
+        "attributes": {
+          "dn": "uni/tn-mgmt/mgmtp-default/inb-EPG1"
+        },
+        "children": [
+          {
+            "fvRsCustQosPol": {
+              "attributes": {
+                "tnQosCustomPolName": "Policy1"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "mgmtInB": {
+        "attributes": {
+          "dn": "uni/tn-mgmt/mgmtp-default/inb-EPG2"
+        }
+      }
+    },
+    {
+      "mgmtInB": {
+        "attributes": {
+          "dn": "uni/tn-mgmt/mgmtp-default/inb-EPG3"
+        },
+        "children": [
+          {
+            "fvRsCustQosPol": {
+              "attributes": {
+                "tnQosCustomPolName": ""
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
