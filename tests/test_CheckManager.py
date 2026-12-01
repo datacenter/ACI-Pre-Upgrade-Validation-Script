@@ -5,6 +5,7 @@ import logging
 import time
 import json
 import os
+import sys
 
 script = importlib.import_module("aci-preupgrade-validation-script")
 AciVersion = script.AciVersion
@@ -200,6 +201,9 @@ def test_api_checks_only_use_approved_external_commands():
         if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
             return False
         executable = node.elts[0]
+        # ast.Constant replaced ast.Str in 3.8; ast.Str was removed in 3.14.
+        if sys.version_info >= (3, 8):
+            return isinstance(executable, ast.Constant) and executable.value == "icurl"
         return isinstance(executable, ast.Str) and executable.s == "icurl"
 
     def is_literal_icurl_call(node, function):
