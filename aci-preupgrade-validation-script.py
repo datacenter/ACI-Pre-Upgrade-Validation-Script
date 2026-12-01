@@ -1130,6 +1130,24 @@ def is_firstver_gt_secondver(first_ver, second_ver):
     return result
 
 
+def utc_now():
+    """Return the current UTC time as a naive datetime.
+
+    Replaces `datetime.utcnow()`, which is deprecated since Python 3.12,
+    while still working on Python 2.7 where `datetime.timezone` is missing.
+    """
+    return utc_from_timestamp(time.time())
+
+
+def utc_from_timestamp(timestamp):
+    """Return the UTC time of a POSIX timestamp as a naive datetime.
+
+    Replaces `datetime.utcfromtimestamp()`, which is deprecated since
+    Python 3.12, while still working on Python 2.7.
+    """
+    return datetime(1970, 1, 1) + timedelta(seconds=timestamp)
+
+
 class CustomThread(threading.Thread):
     def __init__(self, *args, **kwargs):
         super(CustomThread, self).__init__(*args, **kwargs)
@@ -6583,7 +6601,7 @@ def _config_export_age(timestamp):
             raise ValueError("Invalid export completion timezone")
         delta = timedelta(hours=hours, minutes=minutes)
         completed = completed - delta if offset[0] == '+' else completed + delta
-    age = datetime.utcnow() - completed
+    age = utc_now() - completed
     if age.total_seconds() < 0:
         return "In the future (check APIC clock)"
     return '{}d {}h {}m'.format(age.days, age.seconds // 3600, age.seconds % 3600 // 60)
@@ -8037,11 +8055,7 @@ def stale_dbgacEpgSummaryTask_check(tversion, **kwargs):
     if tversion and ((tversion.major1 == "6" and tversion.major2 == "1" and tversion.newer_than("6.1(5e)")) or tversion.newer_than("6.2(1g)")):
         return Result(result=NA, msg=VER_NOT_AFFECTED, doc_url=doc_url)
 
-    try:
-        from datetime import timezone 
-        threshold = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=24) 
-    except ImportError:
-        threshold = datetime.utcnow() - timedelta(hours=24) 
+    threshold = utc_now() - timedelta(hours=24)
 
     for obj in icurl("class", 'dbgacEpgSummaryTask.json?query-target-filter=eq(dbgacEpgSummaryTask.operSt,"processing")'):
         attr = obj["dbgacEpgSummaryTask"]["attributes"]
@@ -8301,7 +8315,7 @@ def collect_factory_certificate_status(username, password, fabric_nodes):
             continue
 
         try:
-            current_date = datetime.utcfromtimestamp(
+            current_date = utc_from_timestamp(
                 int(current_date_match.group("epoch"))
             )
         except (AttributeError, TypeError, ValueError, OverflowError):
