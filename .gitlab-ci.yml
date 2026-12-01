@@ -62,6 +62,54 @@ test:py38:
       - venv38/
       - .cache/pip
 
+test:py312:
+  stage: unit_test
+  image: python:3.12.3-slim
+  before_script:
+    - pip install --upgrade pip
+    - python --version ; pip --version
+    - pip install virtualenv
+    - virtualenv venv312
+    - source venv312/bin/activate
+  script:
+    - pip install -r tests/requirements-py312.txt
+    - pytest --junitxml=report.xml
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+  cache:
+    key:
+      files:
+        - tests/requirements-py312.txt
+    paths:
+      - venv312/
+      - .cache/pip
+
+test:py314:
+  stage: unit_test
+  image: python:3.14.4-slim
+  before_script:
+    - pip install --upgrade pip
+    - python --version ; pip --version
+    - pip install virtualenv
+    - virtualenv venv314
+    - source venv314/bin/activate
+  script:
+    - pip install -r tests/requirements-py314.txt
+    - pytest --junitxml=report.xml
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+  cache:
+    key:
+      files:
+        - tests/requirements-py314.txt
+    paths:
+      - venv314/
+      - .cache/pip
+
 
 # =============================================================================
 # Integration Test Template
