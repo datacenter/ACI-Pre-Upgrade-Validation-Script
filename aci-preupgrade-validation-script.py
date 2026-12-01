@@ -1149,43 +1149,32 @@ class CustomThread(threading.Thread):
         restricted memory allocation and resulted in the script to get stuck
         and not being able to start remaining threads.
 
+        Instead of re-implementing Thread.start(), whose internals differ per
+        Python version (e.g. `_start_new_thread` up to 3.12,
+        `_start_joinable_thread` with `_handle` in 3.13 and with
+        `_os_thread_handle` plus contextvars in 3.14), the original start() is
+        called with only its final `_started.wait()` bounded by `timeout`.
+
         Args:
             timeout (float): How long we wait for the thread start event.
                              5.0 sec by default.
         """
-        _active_limbo_lock = threading._active_limbo_lock
-        _limbo = threading._limbo
-        _start_new_thread = threading._start_new_thread
-
         # Python2 uses name mangling
-        if hasattr(self, "_Thread__initialized"):
-            self._initialized = self._Thread__initialized
-        if hasattr(self, "_Thread__started"):
-            self._started = self._Thread__started
-        if hasattr(self, "_Thread__bootstrap"):
-            self._bootstrap = self._Thread__bootstrap
+        started = getattr(self, "_Thread__started", None) or self._started
 
-        if not self._initialized:
-            raise RuntimeError("thread.__init__() not called")
-
-        if self._started.is_set():
-            raise RuntimeError("threads can only be started once")
-
-        with _active_limbo_lock:
-            _limbo[self] = self
+        orig_wait = started.wait
+        started.wait = lambda *args, **kwargs: orig_wait(timeout)
         try:
-            _start_new_thread(self._bootstrap, ())
-        except Exception:
-            with _active_limbo_lock:
-                del _limbo[self]
-            raise
-        self._started.wait(timeout)
-        # When self._started was not set within the time limit, handle it
-        # in the same way as when `_start_new_thread()` correctly captures
+            super(CustomThread, self).start()
+        finally:
+            del started.wait
+
+        # When the start event was not set within the time limit, handle it
+        # in the same way as when the thread creation itself correctly raises
         # the exception due to OOM.
-        if not self._started.is_set():
-            with _active_limbo_lock:
-                del _limbo[self]
+        if not started.is_set():
+            with threading._active_limbo_lock:
+                threading._limbo.pop(self, None)
             raise RuntimeError("can't start new thread")
 
     def run(self):
