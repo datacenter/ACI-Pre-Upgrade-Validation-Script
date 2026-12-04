@@ -11,9 +11,20 @@ permissions:
   checks: write
 
 jobs:
-  test-py38:
+  test-py3:
+    name: test-${{ matrix.tag }}
     runs-on: ubuntu-latest
-    container: python:3.8.10-slim
+    container: python:${{ matrix.python }}-slim
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.14.4"
+            tag: py314
+          - python: "3.12.3"
+            tag: py312
+          - python: "3.8.10"
+            tag: py38
     defaults:
       run:
         shell: bash
@@ -23,24 +34,20 @@ jobs:
       - name: Install dependencies
         run: |
           pip install --upgrade pip
-          pip install virtualenv
-          virtualenv venv38
-          source venv38/bin/activate
-          pip install -r tests/requirements-py38.txt
+          pip install -r tests/requirements-${{ matrix.tag }}.txt
+          pip list
       - name: Test with pytest
-        run: |
-          source venv38/bin/activate
-          pytest --junitxml=report.xml
+        run: pytest --junitxml=report.xml
       - name: Publish Test Report
         uses: mikepenz/action-junit-report@v4
         if: always()
         with:
-          check_name: py38 report
+          check_name: ${{ matrix.tag }} report
           report_paths: report.xml
 
   test-py27:
     runs-on: ubuntu-latest
-    container: python:2.7.18-buster
+    container: python:2.7.17-buster
     defaults:
       run:
         shell: bash
@@ -48,8 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
-        # pip 21.0 does not support py2 but the default pip in this container
-        # is too old and fails. Hence the pip version must be 20.3.4.
+        # pip 21.0 does not support py2. Hence the pip version must be 20.3.4.
         run: |
           virtualenv venv27
           source venv27/bin/activate
