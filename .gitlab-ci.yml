@@ -39,76 +39,31 @@ test:py27:
       - .cache/pip
 
 
-test:py38:
+test:py3:
   stage: unit_test
-  image: python:3.8.10-slim
+  image: python:${PY_VERSION}-slim
+  parallel:
+    matrix:
+      - PY_VERSION: "3.8.10"
+        PY_TAG: py38
+      - PY_VERSION: "3.12.3"
+        PY_TAG: py312
+      - PY_VERSION: "3.14.4"
+        PY_TAG: py314
   before_script:
     - pip install --upgrade pip
     - python --version ; pip --version
-    - pip install virtualenv
-    - virtualenv venv38
-    - source venv38/bin/activate
   script:
-    - pip install -r tests/requirements-py38.txt
+    - pip install -r tests/requirements-${PY_TAG}.txt
+    - pip list
     - pytest --junitxml=report.xml
   artifacts:
     when: always
     reports:
       junit: report.xml
   cache:
-    key:
-      files:
-        - tests/requirements-py38.txt
+    key: pip-${PY_TAG}
     paths:
-      - venv38/
-      - .cache/pip
-
-test:py312:
-  stage: unit_test
-  image: python:3.12.3-slim
-  before_script:
-    - pip install --upgrade pip
-    - python --version ; pip --version
-    - pip install virtualenv
-    - virtualenv venv312
-    - source venv312/bin/activate
-  script:
-    - pip install -r tests/requirements-py312.txt
-    - pytest --junitxml=report.xml
-  artifacts:
-    when: always
-    reports:
-      junit: report.xml
-  cache:
-    key:
-      files:
-        - tests/requirements-py312.txt
-    paths:
-      - venv312/
-      - .cache/pip
-
-test:py314:
-  stage: unit_test
-  image: python:3.14.4-slim
-  before_script:
-    - pip install --upgrade pip
-    - python --version ; pip --version
-    - pip install virtualenv
-    - virtualenv venv314
-    - source venv314/bin/activate
-  script:
-    - pip install -r tests/requirements-py314.txt
-    - pytest --junitxml=report.xml
-  artifacts:
-    when: always
-    reports:
-      junit: report.xml
-  cache:
-    key:
-      files:
-        - tests/requirements-py314.txt
-    paths:
-      - venv314/
       - .cache/pip
 
 

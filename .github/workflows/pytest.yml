@@ -12,19 +12,19 @@ permissions:
 
 jobs:
   test-py3:
-    name: test-${{ matrix.tag }}
+    name: test-${{ matrix.py_tag }}
     runs-on: ubuntu-latest
-    container: python:${{ matrix.python }}-slim
+    container: python:${{ matrix.py_version }}-slim
     strategy:
       fail-fast: false
       matrix:
         include:
-          - python: "3.14.4"
-            tag: py314
-          - python: "3.12.3"
-            tag: py312
-          - python: "3.8.10"
-            tag: py38
+          - py_version: "3.14.4"
+            py_tag: py314
+          - py_version: "3.12.3"
+            py_tag: py312
+          - py_version: "3.8.10"
+            py_tag: py38
     defaults:
       run:
         shell: bash
@@ -34,7 +34,7 @@ jobs:
       - name: Install dependencies
         run: |
           pip install --upgrade pip
-          pip install -r tests/requirements-${{ matrix.tag }}.txt
+          pip install -r tests/requirements-${{ matrix.py_tag }}.txt
           pip list
       - name: Test with pytest
         run: pytest --junitxml=report.xml
@@ -42,7 +42,7 @@ jobs:
         uses: mikepenz/action-junit-report@v4
         if: always()
         with:
-          check_name: ${{ matrix.tag }} report
+          check_name: ${{ matrix.py_tag }} report
           report_paths: report.xml
 
   test-py27:
