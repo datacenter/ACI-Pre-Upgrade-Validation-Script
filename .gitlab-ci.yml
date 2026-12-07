@@ -15,16 +15,12 @@ test:py27:
   stage: unit_test
   image: python:2.7.17-slim
   before_script:
-    # pip 21.0 does not support py2 but the default pip in py2.7.11
-    # is too old (pip 8.1.2) and fails. Hence the pip version must be 20.3.4.
-    # py2.7.17 has pip 20.0.2 and works. But we still update pip for consistency.
+    # pip 21.0 does not support py2. Hence the pip version must be 20.3.4.
     - pip install --trusted-host pypi.python.org --upgrade pip==20.3.4
     - python --version ; pip --version
-    - pip install virtualenv
-    - virtualenv venv27
-    - source venv27/bin/activate
   script:
     - pip install -r tests/requirements-py27.txt
+    - pip list
     - pytest --junitxml=report.xml
   artifacts:
     when: always
@@ -62,7 +58,12 @@ test:py3:
     reports:
       junit: report.xml
   cache:
-    key: pip-${PY_TAG}
+    # cache:key:files does not expand variables such as PY_TAG.
+    # $CI_JOB_NAME includes the matrix values, so each version gets its own cache.
+    key:
+      files:
+        - tests/requirements-py3*.txt
+      prefix: $CI_JOB_NAME
     paths:
       - .cache/pip
 
