@@ -1152,6 +1152,12 @@ class CustomThread(threading.Thread):
     def __init__(self, *args, **kwargs):
         super(CustomThread, self).__init__(*args, **kwargs)
         self.exception = None
+        # Set when start() gives up on this thread. If its OS thread starts
+        # late, run() returns without running the target so that a retry with
+        # another thread object cannot run the same target twice.
+        self.cancelled = False
+        self._running = False
+        self._run_lock = threading.Lock()
 
     def start(self, timeout=5.0):
         """Thread.start() with timeout to wait for the thread start event.
@@ -1173,12 +1179,22 @@ class CustomThread(threading.Thread):
         `_os_thread_handle` plus contextvars in 3.14), the original start() is
         called with only its final `_started.wait()` bounded by `timeout`.
 
+        When the timeout expires, this thread is cancelled and cannot be
+        started again. Retry with a new thread object.
+
         Args:
             timeout (float): How long we wait for the thread start event.
                              5.0 sec by default.
         """
-        # Python2 uses name mangling
-        started = getattr(self, "_Thread__started", None) or self._started
+        if self.cancelled:
+            raise RuntimeError("threads can only be started once")
+
+        # Python2 uses name mangling, Python3 uses _started attribute.
+        started = getattr(self, "_Thread__started", None) or getattr(self, "_started", None)
+        if started is None:
+            # Known Thread internals not found. Start without the timeout instead of
+            # failing to start any thread.
+            return super(CustomThread, self).start()
 
         orig_wait = started.wait
         started.wait = lambda *args, **kwargs: orig_wait(timeout)
@@ -1191,11 +1207,22 @@ class CustomThread(threading.Thread):
         # in the same way as when the thread creation itself correctly raises
         # the exception due to OOM.
         if not started.is_set():
-            with threading._active_limbo_lock:
-                threading._limbo.pop(self, None)
+            with self._run_lock:
+                if not self._running:
+                    self.cancelled = True
+        if self.cancelled:
             raise RuntimeError("can't start new thread")
 
+    def is_alive(self):
+        # A cancelled thread never runs its target even if its OS thread starts late.
+        return not self.cancelled and super(CustomThread, self).is_alive()
+
     def run(self):
+        with self._run_lock:
+            if self.cancelled:
+                return
+            self._running = True
+
         # Python2 uses name mangling
         if hasattr(self, "_Thread__target"):
             self._target = self._Thread__target
@@ -1256,6 +1283,10 @@ class ThreadManager:
         # both success and failure to start.
         self._processed_threads_count = 0
 
+        # How long and how often `_start_thread()` retries a thread that failed to start.
+        self.queue_timeout = 10  # sec
+        self.queue_interval = 1  # sec
+
         # Custom callbacks
         self._cb_on_monitoring = callback_on_monitoring
         self._cb_on_start_failure = callback_on_start_failure
@@ -1273,8 +1304,8 @@ class ThreadManager:
 
         self._monitor.start()
 
-        for thread in self.threads:
-            self._start_thread(thread)
+        for index in range(len(self.threads)):
+            self._start_thread(index)
 
     def join(self):
         self._monitor.join()
@@ -1313,15 +1344,16 @@ class ThreadManager:
         thread.daemon = True
         return thread
 
-    def _start_thread(self, thread):
+    def _start_thread(self, index):
         """ Start a thread. When failed due to OOM, retry again after an interval.
         Until one of the following conditions are met, we don't move on.
           - successfuly started the thread
           - exceeded the queue timeout and gave up on this thread
           - failed to start the thread for an unknown reason
+        Only the retry intervals count toward the queue timeout. Neither the
+        start timeout of each attempt nor waiting for a thread slot counts.
         """
-        queue_timeout = 10  # sec
-        queue_interval = 1  # sec
+        thread = self.threads[index]
         time_elapsed = 0  # sec
         thread_started = False
         while not self.is_timeout():
@@ -1341,13 +1373,18 @@ class ThreadManager:
                     break
 
                 log_msg = "({}) Not enough memory to start a new thread. ".format(thread.name)
-                if time_elapsed >= queue_timeout:
+                if time_elapsed >= self.queue_timeout:
                     log.error(log_msg + "No queue time left. Give up.")
                     break
                 else:
-                    log.info(log_msg + "Try again in {} second...".format(queue_interval))
-                    time.sleep(queue_interval)
-                    time_elapsed += queue_interval
+                    log.info(log_msg + "Try again in {} second...".format(self.queue_interval))
+                    time.sleep(self.queue_interval)
+                    time_elapsed += self.queue_interval
+                    # A thread object can be started only once. Retry with a new one.
+                    thread = self._generate_thread(
+                        target=self.funcs[index], kwargs=self.common_kwargs, use_semaphore=True
+                    )
+                    self.threads[index] = thread
                     continue
             except Exception:
                 if self.semaphore is not None:
