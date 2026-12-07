@@ -177,7 +177,9 @@ def test_total_checks(api_only, debug_function, expected_total):
 
 
 def test_api_checks_only_use_approved_external_commands():
-    with open(script.__file__, "r") as source_file:
+    # On py2, __file__ points to the .pyc once the module has been byte-compiled.
+    source_path = os.path.splitext(script.__file__)[0] + ".py"
+    with open(source_path, "r") as source_file:
         module = ast.parse(source_file.read())
 
     functions = {
