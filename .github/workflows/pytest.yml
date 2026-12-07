@@ -19,12 +19,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - py_version: "3.14.4"
-            py_tag: py314
-          - py_version: "3.12.3"
-            py_tag: py312
           - py_version: "3.8.10"
             py_tag: py38
+          - py_version: "3.12.3"
+            py_tag: py312
+          - py_version: "3.14.4"
+            py_tag: py314
     defaults:
       run:
         shell: bash
@@ -47,7 +47,7 @@ jobs:
 
   test-py27:
     runs-on: ubuntu-latest
-    container: python:2.7.17-buster
+    container: python:2.7.17-slim
     defaults:
       run:
         shell: bash
@@ -57,11 +57,8 @@ jobs:
       - name: Install dependencies
         # pip 21.0 does not support py2. Hence the pip version must be 20.3.4.
         run: |
-          virtualenv venv27
-          source venv27/bin/activate
           pip install --trusted-host pypi.python.org --upgrade pip==20.3.4
           pip install --trusted-host pypi.python.org -r tests/requirements-py27.txt
+          pip list
       - name: Test with pytest
-        run: |
-          source venv27/bin/activate
-          pytest
+        run: pytest

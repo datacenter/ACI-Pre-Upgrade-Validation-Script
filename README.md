@@ -24,6 +24,22 @@ For every check that has been flagged as `FAIL`, a general recommended action ha
 
 # Maintainer Workflows
 
+## Run Unit Tests
+
+The script runs on the Python bundled with APIC, so the unit tests run on each
+of those versions: 2.7, 3.8, 3.12 and 3.14. Each version has its own
+dependency file, `tests/requirements-py<version>.txt` (for example,
+`tests/requirements-py312.txt`). Both GitHub Actions and GitLab CI run the
+tests on every version.
+
+```sh
+pip install -r tests/requirements-py<version>.txt
+pytest tests/
+```
+
+When adding a Python version, add its requirements file and add the version to
+the test matrix in both `.github/workflows/pytest.yml` and `.gitlab-ci.yml`.
+
 ## Refresh CIMC Release-Note Support
 
 Before preparing a script release, add any new APIC target release, its Cisco
