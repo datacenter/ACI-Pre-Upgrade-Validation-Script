@@ -31,7 +31,6 @@ test:py27:
       files:
         - tests/requirements-py27.txt
     paths:
-      - venv27/
       - .cache/pip
 
 
