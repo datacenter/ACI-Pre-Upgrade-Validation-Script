@@ -1130,10 +1130,34 @@ def is_firstver_gt_secondver(first_ver, second_ver):
     return result
 
 
+def utc_now():
+    """Return the current UTC time as a naive datetime.
+
+    Replaces `datetime.utcnow()`, which is deprecated since Python 3.12,
+    while still working on Python 2.7 where `datetime.timezone` is missing.
+    """
+    return utc_from_timestamp(time.time())
+
+
+def utc_from_timestamp(timestamp):
+    """Return the UTC time of a POSIX timestamp as a naive datetime.
+
+    Replaces `datetime.utcfromtimestamp()`, which is deprecated since
+    Python 3.12, while still working on Python 2.7.
+    """
+    return datetime(1970, 1, 1) + timedelta(seconds=timestamp)
+
+
 class CustomThread(threading.Thread):
     def __init__(self, *args, **kwargs):
         super(CustomThread, self).__init__(*args, **kwargs)
         self.exception = None
+        # Set when start() gives up on this thread. If its OS thread starts
+        # late, run() returns without running the target so that a retry with
+        # another thread object cannot run the same target twice.
+        self.cancelled = False
+        self._running = False
+        self._run_lock = threading.Lock()
 
     def start(self, timeout=5.0):
         """Thread.start() with timeout to wait for the thread start event.
@@ -1149,46 +1173,56 @@ class CustomThread(threading.Thread):
         restricted memory allocation and resulted in the script to get stuck
         and not being able to start remaining threads.
 
+        Instead of re-implementing Thread.start(), whose internals differ per
+        Python version (e.g. `_start_new_thread` up to 3.12,
+        `_start_joinable_thread` with `_handle` in 3.13 and with
+        `_os_thread_handle` plus contextvars in 3.14), the original start() is
+        called with only its final `_started.wait()` bounded by `timeout`.
+
+        When the timeout expires, this thread is cancelled and cannot be
+        started again. Retry with a new thread object.
+
         Args:
             timeout (float): How long we wait for the thread start event.
                              5.0 sec by default.
         """
-        _active_limbo_lock = threading._active_limbo_lock
-        _limbo = threading._limbo
-        _start_new_thread = threading._start_new_thread
-
-        # Python2 uses name mangling
-        if hasattr(self, "_Thread__initialized"):
-            self._initialized = self._Thread__initialized
-        if hasattr(self, "_Thread__started"):
-            self._started = self._Thread__started
-        if hasattr(self, "_Thread__bootstrap"):
-            self._bootstrap = self._Thread__bootstrap
-
-        if not self._initialized:
-            raise RuntimeError("thread.__init__() not called")
-
-        if self._started.is_set():
+        if self.cancelled:
             raise RuntimeError("threads can only be started once")
 
-        with _active_limbo_lock:
-            _limbo[self] = self
+        # Python2 uses name mangling, Python3 uses _started attribute.
+        started = getattr(self, "_Thread__started", None) or getattr(self, "_started", None)
+        if started is None:
+            # Known Thread internals not found. Start without the timeout instead of
+            # failing to start any thread.
+            return super(CustomThread, self).start()
+
+        orig_wait = started.wait
+        started.wait = lambda *args, **kwargs: orig_wait(timeout)
         try:
-            _start_new_thread(self._bootstrap, ())
-        except Exception:
-            with _active_limbo_lock:
-                del _limbo[self]
-            raise
-        self._started.wait(timeout)
-        # When self._started was not set within the time limit, handle it
-        # in the same way as when `_start_new_thread()` correctly captures
+            super(CustomThread, self).start()
+        finally:
+            del started.wait
+
+        # When the start event was not set within the time limit, handle it
+        # in the same way as when the thread creation itself correctly raises
         # the exception due to OOM.
-        if not self._started.is_set():
-            with _active_limbo_lock:
-                del _limbo[self]
+        if not started.is_set():
+            with self._run_lock:
+                if not self._running:
+                    self.cancelled = True
+        if self.cancelled:
             raise RuntimeError("can't start new thread")
 
+    def is_alive(self):
+        # A cancelled thread never runs its target even if its OS thread starts late.
+        return not self.cancelled and super(CustomThread, self).is_alive()
+
     def run(self):
+        with self._run_lock:
+            if self.cancelled:
+                return
+            self._running = True
+
         # Python2 uses name mangling
         if hasattr(self, "_Thread__target"):
             self._target = self._Thread__target
@@ -1249,6 +1283,10 @@ class ThreadManager:
         # both success and failure to start.
         self._processed_threads_count = 0
 
+        # How long and how often `_start_thread()` retries a thread that failed to start.
+        self.queue_timeout = 10  # sec
+        self.queue_interval = 1  # sec
+
         # Custom callbacks
         self._cb_on_monitoring = callback_on_monitoring
         self._cb_on_start_failure = callback_on_start_failure
@@ -1266,8 +1304,8 @@ class ThreadManager:
 
         self._monitor.start()
 
-        for thread in self.threads:
-            self._start_thread(thread)
+        for index in range(len(self.threads)):
+            self._start_thread(index)
 
     def join(self):
         self._monitor.join()
@@ -1306,15 +1344,16 @@ class ThreadManager:
         thread.daemon = True
         return thread
 
-    def _start_thread(self, thread):
+    def _start_thread(self, index):
         """ Start a thread. When failed due to OOM, retry again after an interval.
         Until one of the following conditions are met, we don't move on.
           - successfuly started the thread
           - exceeded the queue timeout and gave up on this thread
           - failed to start the thread for an unknown reason
+        Only the retry intervals count toward the queue timeout. Neither the
+        start timeout of each attempt nor waiting for a thread slot counts.
         """
-        queue_timeout = 10  # sec
-        queue_interval = 1  # sec
+        thread = self.threads[index]
         time_elapsed = 0  # sec
         thread_started = False
         while not self.is_timeout():
@@ -1334,13 +1373,22 @@ class ThreadManager:
                     break
 
                 log_msg = "({}) Not enough memory to start a new thread. ".format(thread.name)
-                if time_elapsed >= queue_timeout:
+                if time_elapsed >= self.queue_timeout:
                     log.error(log_msg + "No queue time left. Give up.")
                     break
                 else:
-                    log.info(log_msg + "Try again in {} second...".format(queue_interval))
-                    time.sleep(queue_interval)
-                    time_elapsed += queue_interval
+                    log.info(log_msg + "Try again in {} second...".format(self.queue_interval))
+                    time.sleep(self.queue_interval)
+                    time_elapsed += self.queue_interval
+                    # A thread object can be started only once. Retry with a new one.
+                    try:
+                        thread = self._generate_thread(
+                            target=self.funcs[index], kwargs=self.common_kwargs, use_semaphore=True
+                        )
+                    except MemoryError:
+                        log.error("(%s) Failed to allocate a retry thread.", thread.name)
+                        break
+                    self.threads[index] = thread
                     continue
             except Exception:
                 if self.semaphore is not None:
@@ -6594,7 +6642,7 @@ def _config_export_age(timestamp):
             raise ValueError("Invalid export completion timezone")
         delta = timedelta(hours=hours, minutes=minutes)
         completed = completed - delta if offset[0] == '+' else completed + delta
-    age = datetime.utcnow() - completed
+    age = utc_now() - completed
     if age.total_seconds() < 0:
         return "In the future (check APIC clock)"
     return '{}d {}h {}m'.format(age.days, age.seconds // 3600, age.seconds % 3600 // 60)
@@ -8048,11 +8096,7 @@ def stale_dbgacEpgSummaryTask_check(tversion, **kwargs):
     if tversion and ((tversion.major1 == "6" and tversion.major2 == "1" and tversion.newer_than("6.1(5e)")) or tversion.newer_than("6.2(1g)")):
         return Result(result=NA, msg=VER_NOT_AFFECTED, doc_url=doc_url)
 
-    try:
-        from datetime import timezone 
-        threshold = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=24) 
-    except ImportError:
-        threshold = datetime.utcnow() - timedelta(hours=24) 
+    threshold = utc_now() - timedelta(hours=24)
 
     for obj in icurl("class", 'dbgacEpgSummaryTask.json?query-target-filter=eq(dbgacEpgSummaryTask.operSt,"processing")'):
         attr = obj["dbgacEpgSummaryTask"]["attributes"]
@@ -8312,7 +8356,7 @@ def collect_factory_certificate_status(username, password, fabric_nodes):
             continue
 
         try:
-            current_date = datetime.utcfromtimestamp(
+            current_date = utc_from_timestamp(
                 int(current_date_match.group("epoch"))
             )
         except (AttributeError, TypeError, ValueError, OverflowError):
