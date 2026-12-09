@@ -1381,9 +1381,13 @@ class ThreadManager:
                     time.sleep(self.queue_interval)
                     time_elapsed += self.queue_interval
                     # A thread object can be started only once. Retry with a new one.
-                    thread = self._generate_thread(
-                        target=self.funcs[index], kwargs=self.common_kwargs, use_semaphore=True
-                    )
+                    try:
+                        thread = self._generate_thread(
+                            target=self.funcs[index], kwargs=self.common_kwargs, use_semaphore=True
+                        )
+                    except MemoryError:
+                        log.error("(%s) Failed to allocate a retry thread.", thread.name)
+                        break
                     self.threads[index] = thread
                     continue
             except Exception:

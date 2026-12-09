@@ -39,15 +39,18 @@ def mock_generate_thread(monkeypatch, request):
 
     check_id = request.param.get("check_id")
     exception = request.param.get("exception")
+    fail_retry_allocation = request.param.get("fail_retry_allocation", False)
+    failed_starts = []
+    original_generate_thread = script.ThreadManager._generate_thread
 
     def thread_start_with_exception(timeout=5.0):
+        failed_starts.append(True)
         raise exception
 
     def _mock_generate_thread(self, target, args=(), kwargs=None, use_semaphore=False):
-        if kwargs is None:
-            kwargs = {}
-        thread = script.CustomThread(target=target, name=target.__name__, args=args, kwargs=kwargs)
-        thread.daemon = True
+        if fail_retry_allocation and target.__name__ == check_id and failed_starts:
+            raise MemoryError
+        thread = original_generate_thread(self, target, args, kwargs, use_semaphore)
         # Mock only a specifieid thread instance. Otherwise, exception is raised in
         # the monitoring thread which doesn't use _start_thread().
         if thread.name == check_id:
@@ -386,6 +389,41 @@ def test_exception_in_starting_thread(mock_generate_thread):
         "Good Check With Failure in Starting Thread",
         "Skipped due to a failure in starting a thread for this check.",
     )
+
+
+@pytest.mark.parametrize(
+    "mock_generate_thread",
+    [
+        {
+            "check_id": "check_with_failed_retry_allocation",
+            "exception": RuntimeError("can't start new thread"),
+            "fail_retry_allocation": True,
+        },
+    ],
+    indirect=True,
+)
+def test_memory_error_allocating_retry_thread(mock_generate_thread):
+    @check_wrapper(check_title="Check With Failed Retry Allocation")
+    def check_with_failed_retry_allocation(**kwargs):
+        return Result(result=script.PASS)
+
+    @check_wrapper(check_title="Next Check")
+    def next_check(**kwargs):
+        return Result(result=script.PASS)
+
+    cm = CheckManager(max_threads=1, timeout=5)
+    cm.check_funcs = [check_with_failed_retry_allocation, next_check]
+    cm.initialize_checks()
+    cm.run_checks({})
+
+    assert cm.get_check_result("check_with_failed_retry_allocation").result == script.ERROR
+    assert cm.get_check_result("next_check").result == script.PASS
+    with open(cm.rm.get_result_filepath("check_with_failed_retry_allocation")) as result_file:
+        failed_rule = json.load(result_file)
+    assert failed_rule["ruleStatus"] == AciResult.FAIL
+    assert failed_rule["failureDetails"]["failType"] == script.ERROR
+    with open(cm.rm.get_result_filepath("next_check")) as result_file:
+        assert json.load(result_file)["ruleStatus"] == AciResult.PASS
 
 
 @pytest.mark.parametrize(
