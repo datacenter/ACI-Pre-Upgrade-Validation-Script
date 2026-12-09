@@ -9586,6 +9586,74 @@ def app_center_deprecation_check(cversion, tversion, **kwargs):
     return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
 
 
+@check_wrapper(check_title="L3Out Dual-Stack HSRP Virtual MAC")
+def hsrp_dual_stack_vmac_check(cversion, tversion, **kwargs):
+    result = MANUAL
+    headers = ['VRF', 'Path', 'VLAN', 'IPv4 HSRP Group', 'IPv4 Virtual MAC',
+               'IPv6 HSRP Group', 'IPv6 Virtual MAC']
+    data = []
+    recommended_action = ('Review the listed HSRP groups and configure the same explicit virtual MAC on both groups '
+                          'before recreating or modifying the configuration.')
+    doc_url = 'https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#l3out-dual-stack-hsrp-virtual-mac'
+
+    if not tversion:
+        return Result(result=MANUAL, msg=TVER_MISSING)
+    if not cversion:
+        return Result(result=MANUAL, msg='Current APIC version unavailable.', doc_url=doc_url)
+    if not cversion.older_than('6.0(2h)') or tversion.older_than('6.0(2h)'):
+        return Result(result=NA, msg=VER_NOT_AFFECTED)
+
+    groups = [mo['hsrpGroupP']['attributes'] for mo in icurl('class', 'hsrpGroupP.json')]
+    if not {'ipv4', 'ipv6'}.issubset(group['groupAf'] for group in groups):
+        return Result(result=PASS, doc_url=doc_url)
+
+    groups_by_lifp = defaultdict(list)
+    for group in groups:
+        lifp = group['dn'].rsplit('/', 2)[0]
+        groups_by_lifp[lifp].append(group)
+
+    vrfs = {}
+    for mo in icurl('class', 'l3extRsEctx.json'):
+        relation = mo['l3extRsEctx']['attributes']
+        vrfs[relation['dn'].rsplit('/', 1)[0]] = relation['tDn']
+
+    groups_by_path = defaultdict(dict)
+    for mo in icurl('class', 'l3extRsPathL3OutAtt.json'):
+        path = mo['l3extRsPathL3OutAtt']['attributes']
+        lifp = path['dn'].split('/rspathL3OutAtt-[', 1)[0]
+        vrf = vrfs.get(lifp.rsplit('/', 2)[0])
+        path_dn = path['tDn']
+        if not vrf or lifp not in groups_by_lifp or not path_dn or '/protpaths-' in path_dn:
+            continue
+        if path['ifInstT'] == 'l3-port':
+            vlan = '-'
+        elif path['ifInstT'] == 'sub-interface' and path['encap'].startswith('vlan-'):
+            vlan = path['encap']
+        else:
+            continue
+        families = groups_by_path[(vrf, path_dn, vlan)]
+        for group in groups_by_lifp[lifp]:
+            families.setdefault(group['groupAf'], []).append((group['dn'], group.get('mac', '').upper()))
+
+    for (vrf, path_dn, vlan), families in sorted(groups_by_path.items()):
+        for v4_dn, v4_mac in sorted(families.get('ipv4', [])):
+            v4_value = re.sub(r'[:.-]', '', v4_mac)
+            v4_default = v4_value in ('', '000000000000')
+            for v6_dn, v6_mac in sorted(families.get('ipv6', [])):
+                v6_value = re.sub(r'[:.-]', '', v6_mac)
+                v6_default = v6_value in ('', '000000000000')
+                if v4_default or v6_default or v4_value != v6_value:
+                    data.append([
+                        vrf, path_dn, vlan,
+                        v4_dn, 'default' if v4_default else v4_mac,
+                        v6_dn, 'default' if v6_default else v6_mac,
+                    ])
+
+    if not data:
+        result = PASS
+    return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
+
+
 class CheckManager:
     """Central managing point of all checks.
     Highlevel flows:
@@ -9722,6 +9790,7 @@ class CheckManager:
         nxos_ipn_multicast_rpf_defect_check,
         vzany_svcgraph_stretched_vrf_check,
         app_center_deprecation_check,
+        hsrp_dual_stack_vmac_check,
     ]
     ssh_checks = [
         # General
