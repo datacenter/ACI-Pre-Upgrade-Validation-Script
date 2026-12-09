@@ -9586,6 +9586,57 @@ def app_center_deprecation_check(cversion, tversion, **kwargs):
     return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
 
 
+@check_wrapper(check_title="N9K-C9408 Invalid Port Paths (CSCwv75165)")
+def n9408_invalid_port_path_check(tversion, fabric_nodes, **kwargs):
+    result = PASS
+    headers = ["Pod", "Node", "Switch Model", "Fabric State", "Configuration DN", "Target Path DN"]
+    data = []
+    recommended_action = 'Verify the intended switch ports and correct the listed EPG or L3Out path attachments before upgrading.'
+    doc_url = 'https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#n9k-c9408-invalid-port-paths'
+
+    if not tversion:
+        return Result(result=MANUAL, msg=TVER_MISSING)
+
+    if tversion.older_than("6.3(1a)"):
+        return Result(result=NA, msg=VER_NOT_AFFECTED)
+
+    for node in fabric_nodes:
+        node_attr = node['fabricNode']['attributes']
+        model = node_attr['model']
+        if model not in ('N9K-C9408', 'N9K-C9400-SW-GX2A'):
+            continue
+        node_match = re.match(node_regex + r'\Z', node_attr['dn'])
+        if not node_match:
+            continue
+
+        pod_id, node_id = node_match.group('pod', 'node')
+        fabric_state = node_attr['fabricSt']
+        path_prefix = 'topology/pod-{}/paths-{}/pathep-'.format(pod_id, node_id)
+        path_dn_regex = path_prefix + r'\[eth\d+/(?P<port>\d+)(?:/\d+)?\]\Z'
+        for path_class in ('fvRsPathAtt', 'l3extRsPathL3OutAtt'):
+            path_api = '{}.json?query-target-filter=wcard({}.tDn,"^{}")'.format(path_class, path_class, path_prefix)
+            for path_attachment in icurl('class', path_api):
+                path_attr = path_attachment[path_class]['attributes']
+                path_match = re.match(path_dn_regex, path_attr['tDn'])
+                if not path_match or int(path_match.group('port')) <= 22:
+                    continue
+
+                data.append([
+                    pod_id,
+                    node_id,
+                    model,
+                    fabric_state,
+                    path_attr['dn'],
+                    path_attr['tDn'],
+                ])
+                if fabric_state == 'active':
+                    result = FAIL_O
+                elif result == PASS:
+                    result = MANUAL
+
+    return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
+
+
 class CheckManager:
     """Central managing point of all checks.
     Highlevel flows:
@@ -9722,6 +9773,7 @@ class CheckManager:
         nxos_ipn_multicast_rpf_defect_check,
         vzany_svcgraph_stretched_vrf_check,
         app_center_deprecation_check,
+        n9408_invalid_port_path_check,
     ]
     ssh_checks = [
         # General
