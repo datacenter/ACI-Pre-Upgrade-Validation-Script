@@ -9586,6 +9586,44 @@ def app_center_deprecation_check(cversion, tversion, **kwargs):
     return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
 
 
+@check_wrapper(check_title="Fabric IPv4 GIPO Pool Validity")
+def fabric_gipo_pool_validity_check(**kwargs):
+    result = PASS
+    headers = ["DN", "IPv4 GIPO Pool", "Reason"]
+    data = []
+    recommended_action = "Contact Cisco TAC to review the fabric GIPO pool before upgrading."
+    doc_url = 'https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#fabric-ipv4-gipo-pool-validity'
+
+    address_pattern = re.compile(r'(?:(?:0|[1-9][0-9]{0,2})\.){3}(?:0|[1-9][0-9]{0,2})\Z')
+    min_pool = IPAddress.ipv4_to_binary('225.0.0.0')
+    max_pool = IPAddress.ipv4_to_binary('231.254.0.0')
+    for system_gipo in icurl('class', 'fvSystemGIPoDef.json'):
+        attributes = system_gipo['fvSystemGIPoDef']['attributes']
+        pool = attributes.get('configGipoPool', '')
+        if pool in ('', '0.0.0.0'):
+            continue
+
+        address, _, prefix = pool.partition('/')
+        if not address_pattern.match(address) or any(int(octet) > 255 for octet in address.split('.')):
+            reason = "Invalid IPv4 address"
+        elif prefix != '15':
+            reason = "Subnet mask must be /15"
+        else:
+            pool_ip = IPAddress.ipv4_to_binary(address)
+            if '1' in pool_ip[15:]:
+                reason = "Host bits must be zero"
+            elif not min_pool <= pool_ip <= max_pool:
+                reason = "Pool must be within 225.0.0.0/15 to 231.254.0.0/15"
+            else:
+                continue
+
+        data.append([attributes['dn'], pool, reason])
+
+    if data:
+        result = MANUAL
+    return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
+
+
 class CheckManager:
     """Central managing point of all checks.
     Highlevel flows:
@@ -9722,6 +9760,7 @@ class CheckManager:
         nxos_ipn_multicast_rpf_defect_check,
         vzany_svcgraph_stretched_vrf_check,
         app_center_deprecation_check,
+        fabric_gipo_pool_validity_check,
     ]
     ssh_checks = [
         # General
