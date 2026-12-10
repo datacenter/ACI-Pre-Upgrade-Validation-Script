@@ -4520,7 +4520,8 @@ def pod_ptep_routable_pool_overlap_check(**kwargs):
                 # APIC reserves the first usable addresses: with count 3, .1-.3 are allowed.
                 if reserved_count == 0 or address_offset > reserved_count:
                     result = FAIL_O
-                    data.append([ptep['dn'], ptep['addr'], pool['dn'], subnet, reserved_count])
+                    ptep_dn = ptep.get('dn') or '{}/{}'.format(profile['fvPodConnP']['attributes']['dn'], ptep['rn'])
+                    data.append([ptep_dn, ptep['addr'], pool['dn'], subnet, reserved_count])
 
     return Result(result=result, headers=headers, data=data,
                   recommended_action=recommended_action, doc_url=doc_url)

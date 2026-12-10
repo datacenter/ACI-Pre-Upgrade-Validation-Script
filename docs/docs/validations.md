@@ -2212,7 +2212,7 @@ This script checks the ISIS Redistribution Metric via `redistribMetric` of an ob
 
 A Multi-Pod data plane TEP (POD PTEP) can conflict with an address that APIC allocates dynamically from an external routable TEP pool. This can assign the same address to a remote leaf routable TEP and a POD PTEP, causing traffic loss.
 
-The check reads the `fvIp.addr` children of `fvPodConnP` and compares each POD PTEP with every `fabricExtRoutablePodSubnet.pool`. The `reserveAddressCount` addresses at the beginning of a pool are excluded from dynamic allocation and are valid locations for a POD PTEP. For example, with pool `192.30.30.0/24` and a reserved count of 3, `.1` through `.3` are reserved; `.4` and later addresses in the pool fail this check. With a reserved count of 0, any POD PTEP inside the pool fails.
+The check reads the `fvIp.addr` children of `fvPodConnP` and compares each POD PTEP with every `fabricExtRoutablePodSubnet.pool`. The `reserveAddressCount` addresses at the beginning of a pool are excluded from dynamic allocation and are valid locations for a POD PTEP. For example, with pool `192.0.2.0/24` and a reserved count of 3, `.1` through `.3` are reserved. Addresses from `.4` onward in the pool fail this check. With a reserved count of 0, any POD PTEP inside the pool fails. Each finding includes the POD PTEP DN and the external routable TEP pool DN.
 
 Move a conflicting POD PTEP outside the unreserved pool range, or recreate the pool with enough reserved addresses to include it. Cisco's [external routable subnet guide][85] describes how to change the subnet and its reservation.
 
