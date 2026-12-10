@@ -152,6 +152,7 @@ Items                                         | Faults         | This Script    
 [Preferred Group Shared Service Provider][c25]        | :white_check_mark: | :no_entry_sign:
 [Host interface policy set to auto][c26]              | :white_check_mark: | :no_entry_sign:
 [Atomic Counter Configuration][c28]                   | :white_check_mark: | :no_entry_sign:
+[SNMPv3 Deprecated Privacy][c29]                       | :white_check_mark: | :no_entry_sign:
 
 [c1]: #vpc-paired-leaf-switches
 [c2]: #overlapping-vlan-pool
@@ -180,6 +181,7 @@ Items                                         | Faults         | This Script    
 [c26]: #host-interface-policy-set-to-auto
 [c27]: #pod-ptep-overlap-with-external-routable-tep-pool
 [c28]: #atomic-counter-configuration
+[c29]: #snmpv3-deprecated-privacy
 
 ### Defect Condition Checks
 
@@ -2506,6 +2508,15 @@ This check evaluates atomic counter configuration in the following order:
 When a target version is not supplied, the deprecation gate cannot be evaluated. The scalability and rollback checks still run, and the result calls out the missing target version.
 
 
+### SNMPv3 Deprecated Privacy
+
+An upgrade to an APIC release that no longer supports DES or no privacy can interrupt SNMPv3 polling and traps that rely on users with those settings.
+
+For a target APIC release of 6.3(1) or later, the check looks for SNMPv3 users (`snmpUserP`) with `privType` set to `des` or `none`, including users in disabled or unbound SNMP policies. If any are found, the check reports `MANUAL CHECK REQUIRED` and lists each user DN and privacy type.
+
+Before upgrading, replace the listed users with users configured for supported AES privacy. Update the monitoring configuration and verify SNMPv3 polling and traps that use these credentials. See [Configure SNMP in ACI][95].
+
+
 ## Defect Check Details
 
 ### EP Announce Compatibility
@@ -3201,3 +3212,4 @@ This validation is not applicable when the current APIC release is already 6.1(2
 [92]: https://bst.cloudapps.cisco.com/bugsearch/bug/CSCwn95571
 [93]: https://dcappcenter.cisco.com/elam-assistant.html
 [94]: https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/all/elam-assistant-user-guide/elam-assistant-user-guide/m-overview.html
+[95]: https://www.cisco.com/c/en/us/support/docs/cloud-systems-management/application-policy-infrastructure-controller-apic/221836-configure-snmp-in-aci.html

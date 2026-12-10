@@ -9586,6 +9586,32 @@ def app_center_deprecation_check(cversion, tversion, **kwargs):
     return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
 
 
+@check_wrapper(check_title="SNMPv3 Deprecated Privacy")
+def snmpv3_deprecated_privacy_check(tversion, **kwargs):
+    headers = ["SNMPv3 User DN", "Privacy Type"]
+    data = []
+    recommended_action = (
+        'Replace the listed users with users configured for supported AES privacy before upgrading. '
+        'Update the monitoring configuration and verify SNMPv3 polling and traps that use these credentials.'
+    )
+    doc_url = "https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#snmpv3-deprecated-privacy"
+
+    if not tversion:
+        return Result(result=MANUAL, msg=TVER_MISSING, doc_url=doc_url)
+    if tversion.older_than("6.3(1a)"):
+        return Result(result=NA, msg=VER_NOT_AFFECTED, doc_url=doc_url)
+
+    # Request only names because the API response is logged in debug output.
+    for priv_type in ('des', 'none'):
+        snmp_user_api = ('snmpUserP.json?query-target-filter=eq(snmpUserP.privType,"{}")'
+                         '&rsp-prop-include=naming-only').format(priv_type)
+        for snmp_user in icurl('class', snmp_user_api):
+            data.append([snmp_user['snmpUserP']['attributes']['dn'], priv_type])
+
+    result = MANUAL if data else PASS
+    return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
+
+
 class CheckManager:
     """Central managing point of all checks.
     Highlevel flows:
@@ -9677,6 +9703,7 @@ class CheckManager:
         consumer_vzany_shared_services_check,
         pg_and_shared_svc_contract_check,
         atomic_counter_check,
+        snmpv3_deprecated_privacy_check,
 
         # Bugs
         ep_announce_check,
