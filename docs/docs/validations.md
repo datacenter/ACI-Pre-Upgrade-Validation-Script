@@ -231,6 +231,7 @@ Items                                           | Defect       | This Script    
 [APIC Connected Port VLAN Override][d44]        | CSCwn64461   | :white_check_mark: | :no_entry_sign:
 [NX-OS IPN Multicast RPF Defect][d45]            | CSCwt59437   | :white_check_mark: | :no_entry_sign:
 [vzAny Service Graph on Stretched VRF][d46]      | CSCwt14573   | :white_check_mark: | :no_entry_sign:
+[SR-MPLS Duplicate Node SID Offsets][d47]        | —            | :white_check_mark: | :no_entry_sign:
 
 [d1]: #ep-announce-compatibility
 [d2]: #eventmgr-db-size-defect-susceptibility
@@ -278,6 +279,7 @@ Items                                           | Defect       | This Script    
 [d44]: #apic-connected-port-vlan-override
 [d45]: #nx-os-ipn-multicast-rpf-defect-cscwt59437
 [d46]: #vzany-service-graph-on-stretched-vrf
+[d47]: #sr-mpls-duplicate-node-sid-offsets
 
 ## General Check Details
 
@@ -3107,6 +3109,16 @@ Disable these legacy applications before the upgrade and validate the correspond
 
 This validation is not applicable when the current APIC release is already 6.1(2) or later, because the upgrade is no longer crossing the App Infrastructure removal boundary. See the [Cisco DC App Center notice][93] and the [ELAM Assistant native functionality guide][94].
 
+### SR-MPLS Duplicate Node SID Offsets
+
+APIC can reject changes to an SR-MPLS handoff when two or more nodes in the infra overlay VRF share a node SID offset and at least one of those nodes has segment routing enabled on a BGP path peer. This includes offset zero. MPLS-only nodes can share a SID offset.
+
+This check applies when upgrading from an APIC release with the legacy validation to a release with the updated validation. The updated validation starts at 6.0(9c) in the 6.0 train and 6.1(2f) in the 6.1 train. It is also present in 6.2 and later releases. SR-MPLS handoff was introduced in 5.0(1).
+
+The check reports `MANUAL CHECK REQUIRED` and lists the duplicate offsets, affected nodes and L3Outs, and which nodes use segment routing for each offset. It compares offsets across infra L3Outs in the overlay VRF.
+
+Verify the reported offsets with the segment routing domain administrator and assign unique offsets before changing the handoff configuration. See the [Cisco APIC SR-MPLS handoff guide][95].
+
 [0]: https://github.com/datacenter/ACI-Pre-Upgrade-Validation-Script
 [1]: https://www.cisco.com/c/dam/en/us/td/docs/Website/datacenter/apicmatrix/index.html
 [2]: https://www.cisco.com/c/en/us/support/switches/nexus-9000-series-switches/products-release-notes-list.html
@@ -3201,3 +3213,4 @@ This validation is not applicable when the current APIC release is already 6.1(2
 [92]: https://bst.cloudapps.cisco.com/bugsearch/bug/CSCwn95571
 [93]: https://dcappcenter.cisco.com/elam-assistant.html
 [94]: https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/all/elam-assistant-user-guide/elam-assistant-user-guide/m-overview.html
+[95]: https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/6x/l3-configuration/cisco-apic-layer-3-networking-configuration-guide-62x/sr-mpls-layer3-config-62x.html

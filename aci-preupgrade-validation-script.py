@@ -9586,6 +9586,89 @@ def app_center_deprecation_check(cversion, tversion, **kwargs):
     return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
 
 
+@check_wrapper(check_title="SR-MPLS Duplicate Node SID Offsets")
+def sr_mpls_duplicate_sid_check(cversion, tversion, **kwargs):
+    result = MANUAL
+    headers = ['VRF', 'SID Offset', 'Node ID', 'L3Outs', 'SR-MPLS Node']
+    data = []
+    recommended_action = ('Verify the reported node SID offsets with the segment routing domain administrator '
+                          'and assign unique offsets before changing the handoff configuration.')
+    doc_url = 'https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#sr-mpls-duplicate-node-sid-offsets'
+
+    if not tversion:
+        return Result(result=MANUAL, msg=TVER_MISSING, doc_url=doc_url)
+    if not cversion:
+        return Result(result=MANUAL, msg="Current version not supplied. Skipping.", doc_url=doc_url)
+
+    fixed_versions = {'6.0': '6.0(9c)', '6.1': '6.1(2f)'}
+    current_fixed = fixed_versions.get(cversion.major_version, '6.2(1g)')
+    target_fixed = fixed_versions.get(tversion.major_version, '6.2(1g)')
+    if (cversion.older_than('5.0(1a)') or not cversion.older_than(current_fixed)
+            or tversion.older_than(target_fixed)):
+        return Result(result=NA, msg=VER_NOT_AFFECTED, doc_url=doc_url)
+
+    overlay_vrf = 'uni/tn-infra/ctx-overlay-1'
+    sid_nodes = defaultdict(lambda: defaultdict(set))
+    mpls_sid_nodes = defaultdict(set)
+    sr_nodes = set()
+    api = 'uni/tn-infra.json?query-target=children&target-subtree-class=l3extOut'
+    api += '&rsp-subtree=full'
+    api += '&rsp-subtree-class=l3extRsEctx,mplsExtP,l3extRsNodeL3OutAtt,l3extLoopBackIfP,mplsNodeSidP,l3extRsPathL3OutAtt,bgpPeerP'
+    try:
+        l3outs = icurl('mo', api)
+    except OldVerClassNotFound:
+        return Result(result=NA, msg='SR-MPLS configuration classes are unavailable on this APIC.', doc_url=doc_url)
+    for l3out in l3outs:
+        children = l3out['l3extOut'].get('children', [])
+        if not any(child['l3extRsEctx']['attributes']['tDn'] == overlay_vrf
+                   for child in children if child.get('l3extRsEctx')):
+            continue
+        l3out_name = l3out['l3extOut']['attributes']['name']
+        mpls_l3out = any(child.get('mplsExtP') for child in children)
+        for child in children:
+            if not child.get('l3extLNodeP'):
+                continue
+            for np_child in child['l3extLNodeP'].get('children', []):
+                if np_child.get('l3extRsNodeL3OutAtt'):
+                    node = np_child['l3extRsNodeL3OutAtt']
+                    node_id = re.match(node_regex + '$', node['attributes']['tDn']).group('node')
+                    node_children = node.get('children', [])
+                    loopbacks = [(obj['l3extLoopBackIfP'], True) for obj in node_children if obj.get('l3extLoopBackIfP')]
+                    if node['attributes']['rtrIdLoopBack'] == 'yes':
+                        loopbacks.append((node, not mpls_l3out))
+                    for loopback, default_zero in loopbacks:
+                        offsets = [int(obj['mplsNodeSidP']['attributes']['sidoffset'])
+                                   for obj in loopback.get('children', []) if obj.get('mplsNodeSidP')]
+                        if not offsets and default_zero:
+                            offsets = [0]
+                        for offset in offsets:
+                            sid_nodes[offset][node_id].add(l3out_name)
+                            if mpls_l3out:
+                                mpls_sid_nodes[offset].add(node_id)
+                elif mpls_l3out and np_child.get('l3extLIfP'):
+                    for ifp_child in np_child['l3extLIfP'].get('children', []):
+                        if not ifp_child.get('l3extRsPathL3OutAtt'):
+                            continue
+                        path = ifp_child['l3extRsPathL3OutAtt']
+                        if not any('segment-routing-disable' not in peer['bgpPeerP']['attributes']['ctrl'].split(',')
+                                   for peer in path.get('children', []) if peer.get('bgpPeerP')):
+                            continue
+                        match = re.match(path_regex + '$', path['attributes']['tDn'])
+                        if match and not match.group('fex'):
+                            sr_nodes.update(match.group('nodes').split('-'))
+
+    for offset, nodes in sorted(sid_nodes.items()):
+        sr_sid_nodes = sr_nodes & mpls_sid_nodes[offset]
+        if len(nodes) > 1 and sr_sid_nodes:
+            for node_id, l3out_names in sorted(nodes.items()):
+                data.append([overlay_vrf, offset, node_id, ', '.join(sorted(l3out_names)),
+                             'yes' if node_id in sr_sid_nodes else 'no'])
+
+    if not data:
+        result = PASS
+    return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
+
+
 class CheckManager:
     """Central managing point of all checks.
     Highlevel flows:
@@ -9722,6 +9805,7 @@ class CheckManager:
         nxos_ipn_multicast_rpf_defect_check,
         vzany_svcgraph_stretched_vrf_check,
         app_center_deprecation_check,
+        sr_mpls_duplicate_sid_check,
     ]
     ssh_checks = [
         # General
