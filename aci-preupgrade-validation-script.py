@@ -39,7 +39,7 @@ import sys
 import os
 import re
 
-SCRIPT_VERSION = "v4.3.0"
+SCRIPT_VERSION = "v4.3.1"
 DEFAULT_TIMEOUT = 600  # sec
 # result constants
 DONE = 'DONE'
@@ -139,6 +139,101 @@ CIMC_RELEASE_NOTE_SUPPORT = {
         "4.0(1a)",
     ),
     ("6.1(5)", "apicm4"): (
+        "6.0(2.260143)",
+        "6.0(2.260044)",
+        "6.0(1.250192)",
+        "6.0(1.250131)",
+        "4.3(6.250053)",
+        "4.3(4.252002)",
+        "4.3(4.241063)",
+        "4.3(2.240009)",
+        "4.3(2.230207)",
+        "4.2(3e)",
+        "4.2(3b)",
+    ),
+    ("6.1(6)", "apicg5"): (
+        "6.0(2.260143)",
+        "6.0(2.260044)",
+        "6.0(1.250192)",
+        "6.0(1.250131)",
+        "4.3(6.250044)",
+    ),
+    ("6.1(6)", "apicl2"): (
+        "4.1(2m)",
+        "4.1(2k)",
+        "4.1(2g)",
+        "4.1(2b)",
+        "4.1(1g)",
+        "4.1(1c)",
+        "4.0(2g)",
+        "3.0(4d)",
+        "3.0(3f)",
+    ),
+    ("6.1(6)", "apicl3"): (
+        "4.3(2.260020)",
+        "4.3(2.260007)",
+        "4.3(2.250016)",
+        "4.3(2.240077)",
+        "4.3(2.240009)",
+        "4.3(2.230207)",
+        "4.2(3e)",
+        "4.2(3b)",
+        "4.2(2a)",
+        "4.1(3m)",
+        "4.1(3f)",
+        "4.1(3d)",
+        "4.1(3c)",
+        "4.1(1g)",
+        "4.1(1d)",
+        "4.0(4e)",
+        "4.0(2g)",
+        "4.0(1a)",
+    ),
+    ("6.1(6)", "apicl4"): (
+        "6.0(2.260143)",
+        "6.0(2.260044)",
+        "6.0(1.250192)",
+        "6.0(1.250131)",
+        "4.3(6.250053)",
+        "4.3(4.252002)",
+        "4.3(4.241063)",
+        "4.3(2.240009)",
+        "4.3(2.230207)",
+        "4.2(3e)",
+        "4.2(3b)",
+    ),
+    ("6.1(6)", "apicm2"): (
+        "4.1(2m)",
+        "4.1(2k)",
+        "4.1(2g)",
+        "4.1(2b)",
+        "4.1(1g)",
+        "4.1(1c)",
+        "4.0(2g)",
+        "3.0(4d)",
+        "3.0(3f)",
+    ),
+    ("6.1(6)", "apicm3"): (
+        "4.3(2.260020)",
+        "4.3(2.260007)",
+        "4.3(2.250016)",
+        "4.3(2.240077)",
+        "4.3(2.240009)",
+        "4.3(2.230207)",
+        "4.2(3e)",
+        "4.2(3b)",
+        "4.2(2a)",
+        "4.1(3m)",
+        "4.1(3f)",
+        "4.1(3d)",
+        "4.1(3c)",
+        "4.1(1g)",
+        "4.1(1d)",
+        "4.0(4e)",
+        "4.0(2g)",
+        "4.0(1a)",
+    ),
+    ("6.1(6)", "apicm4"): (
         "6.0(2.260143)",
         "6.0(2.260044)",
         "6.0(1.250192)",
@@ -1035,10 +1130,34 @@ def is_firstver_gt_secondver(first_ver, second_ver):
     return result
 
 
+def utc_now():
+    """Return the current UTC time as a naive datetime.
+
+    Replaces `datetime.utcnow()`, which is deprecated since Python 3.12,
+    while still working on Python 2.7 where `datetime.timezone` is missing.
+    """
+    return utc_from_timestamp(time.time())
+
+
+def utc_from_timestamp(timestamp):
+    """Return the UTC time of a POSIX timestamp as a naive datetime.
+
+    Replaces `datetime.utcfromtimestamp()`, which is deprecated since
+    Python 3.12, while still working on Python 2.7.
+    """
+    return datetime(1970, 1, 1) + timedelta(seconds=timestamp)
+
+
 class CustomThread(threading.Thread):
     def __init__(self, *args, **kwargs):
         super(CustomThread, self).__init__(*args, **kwargs)
         self.exception = None
+        # Set when start() gives up on this thread. If its OS thread starts
+        # late, run() returns without running the target so that a retry with
+        # another thread object cannot run the same target twice.
+        self.cancelled = False
+        self._running = False
+        self._run_lock = threading.Lock()
 
     def start(self, timeout=5.0):
         """Thread.start() with timeout to wait for the thread start event.
@@ -1054,46 +1173,56 @@ class CustomThread(threading.Thread):
         restricted memory allocation and resulted in the script to get stuck
         and not being able to start remaining threads.
 
+        Instead of re-implementing Thread.start(), whose internals differ per
+        Python version (e.g. `_start_new_thread` up to 3.12,
+        `_start_joinable_thread` with `_handle` in 3.13 and with
+        `_os_thread_handle` plus contextvars in 3.14), the original start() is
+        called with only its final `_started.wait()` bounded by `timeout`.
+
+        When the timeout expires, this thread is cancelled and cannot be
+        started again. Retry with a new thread object.
+
         Args:
             timeout (float): How long we wait for the thread start event.
                              5.0 sec by default.
         """
-        _active_limbo_lock = threading._active_limbo_lock
-        _limbo = threading._limbo
-        _start_new_thread = threading._start_new_thread
-
-        # Python2 uses name mangling
-        if hasattr(self, "_Thread__initialized"):
-            self._initialized = self._Thread__initialized
-        if hasattr(self, "_Thread__started"):
-            self._started = self._Thread__started
-        if hasattr(self, "_Thread__bootstrap"):
-            self._bootstrap = self._Thread__bootstrap
-
-        if not self._initialized:
-            raise RuntimeError("thread.__init__() not called")
-
-        if self._started.is_set():
+        if self.cancelled:
             raise RuntimeError("threads can only be started once")
 
-        with _active_limbo_lock:
-            _limbo[self] = self
+        # Python2 uses name mangling, Python3 uses _started attribute.
+        started = getattr(self, "_Thread__started", None) or getattr(self, "_started", None)
+        if started is None:
+            # Known Thread internals not found. Start without the timeout instead of
+            # failing to start any thread.
+            return super(CustomThread, self).start()
+
+        orig_wait = started.wait
+        started.wait = lambda *args, **kwargs: orig_wait(timeout)
         try:
-            _start_new_thread(self._bootstrap, ())
-        except Exception:
-            with _active_limbo_lock:
-                del _limbo[self]
-            raise
-        self._started.wait(timeout)
-        # When self._started was not set within the time limit, handle it
-        # in the same way as when `_start_new_thread()` correctly captures
+            super(CustomThread, self).start()
+        finally:
+            del started.wait
+
+        # When the start event was not set within the time limit, handle it
+        # in the same way as when the thread creation itself correctly raises
         # the exception due to OOM.
-        if not self._started.is_set():
-            with _active_limbo_lock:
-                del _limbo[self]
+        if not started.is_set():
+            with self._run_lock:
+                if not self._running:
+                    self.cancelled = True
+        if self.cancelled:
             raise RuntimeError("can't start new thread")
 
+    def is_alive(self):
+        # A cancelled thread never runs its target even if its OS thread starts late.
+        return not self.cancelled and super(CustomThread, self).is_alive()
+
     def run(self):
+        with self._run_lock:
+            if self.cancelled:
+                return
+            self._running = True
+
         # Python2 uses name mangling
         if hasattr(self, "_Thread__target"):
             self._target = self._Thread__target
@@ -1154,6 +1283,10 @@ class ThreadManager:
         # both success and failure to start.
         self._processed_threads_count = 0
 
+        # How long and how often `_start_thread()` retries a thread that failed to start.
+        self.queue_timeout = 10  # sec
+        self.queue_interval = 1  # sec
+
         # Custom callbacks
         self._cb_on_monitoring = callback_on_monitoring
         self._cb_on_start_failure = callback_on_start_failure
@@ -1171,8 +1304,8 @@ class ThreadManager:
 
         self._monitor.start()
 
-        for thread in self.threads:
-            self._start_thread(thread)
+        for index in range(len(self.threads)):
+            self._start_thread(index)
 
     def join(self):
         self._monitor.join()
@@ -1211,15 +1344,16 @@ class ThreadManager:
         thread.daemon = True
         return thread
 
-    def _start_thread(self, thread):
+    def _start_thread(self, index):
         """ Start a thread. When failed due to OOM, retry again after an interval.
         Until one of the following conditions are met, we don't move on.
           - successfuly started the thread
           - exceeded the queue timeout and gave up on this thread
           - failed to start the thread for an unknown reason
+        Only the retry intervals count toward the queue timeout. Neither the
+        start timeout of each attempt nor waiting for a thread slot counts.
         """
-        queue_timeout = 10  # sec
-        queue_interval = 1  # sec
+        thread = self.threads[index]
         time_elapsed = 0  # sec
         thread_started = False
         while not self.is_timeout():
@@ -1239,13 +1373,22 @@ class ThreadManager:
                     break
 
                 log_msg = "({}) Not enough memory to start a new thread. ".format(thread.name)
-                if time_elapsed >= queue_timeout:
+                if time_elapsed >= self.queue_timeout:
                     log.error(log_msg + "No queue time left. Give up.")
                     break
                 else:
-                    log.info(log_msg + "Try again in {} second...".format(queue_interval))
-                    time.sleep(queue_interval)
-                    time_elapsed += queue_interval
+                    log.info(log_msg + "Try again in {} second...".format(self.queue_interval))
+                    time.sleep(self.queue_interval)
+                    time_elapsed += self.queue_interval
+                    # A thread object can be started only once. Retry with a new one.
+                    try:
+                        thread = self._generate_thread(
+                            target=self.funcs[index], kwargs=self.common_kwargs, use_semaphore=True
+                        )
+                    except MemoryError:
+                        log.error("(%s) Failed to allocate a retry thread.", thread.name)
+                        break
+                    self.threads[index] = thread
                     continue
             except Exception:
                 if self.semaphore is not None:
@@ -1720,6 +1863,8 @@ def _icurl_error_handler(imdata):
             error.api_error = imdata[0]['error']['attributes']
             raise error
         elif "unresolved class for" in imdata[0]['error']['attributes']['text']:
+            raise OldVerClassNotFound('Your current ACI version does not have requested class')
+        elif "Unknown class" in imdata[0]['error']['attributes']['text']:
             raise OldVerClassNotFound('Your current ACI version does not have requested class')
         elif "not found" in imdata[0]['error']['attributes']['text']:
             raise OldVerClassNotFound('Your current ACI version does not have requested class')
@@ -2338,7 +2483,7 @@ def switch_group_guideline_check(fabric_nodes, **kwargs):
 
 
 @check_wrapper(check_title="Switch Node /bootflash usage")
-def switch_bootflash_usage_check(sw_cversion, tversion, **kwargs):
+def switch_bootflash_usage_check(sw_cversion, tversion, fabric_nodes, **kwargs):
     result = FAIL_UF
     msg = ''
     headers = ["Pod-ID", "Node-ID", "Avail (MB)", "Required (MB)"]
@@ -2355,8 +2500,11 @@ def switch_bootflash_usage_check(sw_cversion, tversion, **kwargs):
             headers=["Image Role", "Architecture", "Filename", "Status"],
             data=[row + ["Missing"] for row in image_rows],
             recommended_action=(
-                "Make the listed images available in the Firmware Repository, "
-                "then rerun this check."
+                "Bootflash capacity was not evaluated because image size information "
+                "is unavailable for the listed switch firmware. "
+                "Upload or restore each listed switch image in the APIC Firmware Repository. "
+                "For ACI 6.0(2)+ targets, both 32-bit and 64-bit (-cs_64) switch images "
+                "are required. Wait for repository synchronization, then rerun this check."
             ),
             doc_url=doc_url,
         )
@@ -2388,7 +2536,7 @@ def switch_bootflash_usage_check(sw_cversion, tversion, **kwargs):
     for maintUpgJob in download_sts:
         dn = re.search(node_regex, maintUpgJob['maintUpgJob']['attributes']['dn'])
         if dn:
-            predownloaded_nodes.append(dn.group("node"))
+            predownloaded_nodes.append((dn.group("pod"), dn.group("node")))
 
     # Starting 6.0(2a), switch images are shipped as separate 32-bit and 64-bit
     # isos (`-cs_64` suffix for 64-bit). Below that, only a single 32-bit iso exists.
@@ -2406,11 +2554,23 @@ def switch_bootflash_usage_check(sw_cversion, tversion, **kwargs):
     target_size_32 = fw_sizes.get(switch_target_version)
     target_size_64 = fw_sizes.get(switch_target_version_64)
 
-    # sw_cversion (lowest switch version), not the APIC cversion, drives the image split
-    # decision: the upgrade guide has APICs reach 6.0(2a)+ before the switches, so the
-    # switches can still be pre-split while the APIC cluster is in the split-image era.
     target_is_pre_split = tversion.older_than(boundary_version)
-    current_is_pre_split = sw_cversion.older_than(boundary_version)
+    node_versions = {}
+    node_images = {}
+    if not target_is_pre_split:
+        for fabric_node in fabric_nodes:
+            attrs = fabric_node['fabricNode']['attributes']
+            dn = re.search(node_regex, attrs.get('dn', ''))
+            if dn and attrs.get('role') != 'controller':
+                try:
+                    node_versions[(dn.group('pod'), dn.group('node'))] = AciVersion(attrs.get('version') or '')
+                except ValueError:
+                    pass
+        for running in icurl('class', 'firmwareRunning.json'):
+            attrs = running['firmwareRunning']['attributes']
+            dn = re.search(node_regex, attrs.get('dn', ''))
+            if dn:
+                node_images[(dn.group('pod'), dn.group('node'))] = attrs.get('ksFile') or ''
 
     if target_is_pre_split:
         # Only the 32-bit image is ever used for a pre-6.0(2a) target.
@@ -2420,8 +2580,8 @@ def switch_bootflash_usage_check(sw_cversion, tversion, **kwargs):
         downloaded_required_space = target_size_32
 
     else:
-        # The larger image is used as a conservative estimate, so both sizes must be
-        # known; a missing one can't be assumed to be the smaller (or zero-byte) one.
+        # Keep the existing repository requirement for both target architectures;
+        # crossing nodes need both sizes for the boundary calculation.
         if target_size_32 is None and target_size_64 is None:
             return missing_images([
                 ['Target', '32-bit', switch_target_version],
@@ -2432,25 +2592,7 @@ def switch_bootflash_usage_check(sw_cversion, tversion, **kwargs):
         elif target_size_64 is None:
             return missing_images([['Target', '64-bit', switch_target_version_64]])
 
-        if current_is_pre_split:
-            # Crossing the 32/64-bit boundary: the pre-6.0(2a) switch only ever had a
-            # 32-bit image, so its size is freed once removed during the upgrade.
-            switch_current_version = "aci-n9000-dk9.1{}.bin".format(sw_cversion.dot_version)
-            current_size = fw_sizes.get(switch_current_version)
-            if current_size is None:
-                return missing_images([['Current', '32-bit', switch_current_version]])
-            if target_size_32 > current_size:
-                required_space = 2 * (target_size_32 + target_size_64 - current_size)
-            else:
-                required_space = 2 * max(target_size_32, target_size_64)
-            # A downloaded 32-bit target is already reflected in the current `avail`.
-            downloaded_required_space = required_space - target_size_32
-        else:
-            required_space = 2 * max(target_size_32, target_size_64)
-            downloaded_required_space = max(target_size_32, target_size_64)
-
-    required_space_kb = required_space / 1024.0  # eqptcapacityFSPartition avail/used are in KB
-    downloaded_required_space_kb = downloaded_required_space / 1024.0
+    manual_nodes = []
 
     for eqptcapacityFSPartition in partitions:
         dn = re.search(node_regex, eqptcapacityFSPartition['eqptcapacityFSPartition']['attributes']['dn'])
@@ -2458,18 +2600,59 @@ def switch_bootflash_usage_check(sw_cversion, tversion, **kwargs):
         node = dn.group("node")
         avail = int(eqptcapacityFSPartition['eqptcapacityFSPartition']['attributes']['avail'])
 
+        if not target_is_pre_split:
+            node_version = node_versions.get((pod, node))
+            if node_version is None:
+                manual_nodes.append([pod, node, 'Current version unavailable'])
+                continue
+            if node_version.older_than(boundary_version):
+                # Crossing the 32/64-bit boundary: the pre-6.0(2a) switch only ever had a
+                # 32-bit image, so its size is freed once removed during the upgrade.
+                switch_current_version = "aci-n9000-dk9.1{}.bin".format(node_version.dot_version)
+                current_size = fw_sizes.get(switch_current_version)
+                if current_size is None:
+                    return missing_images([['Current', '32-bit', switch_current_version]])
+                if target_size_32 > current_size:
+                    required_space = 2 * (target_size_32 + target_size_64 - current_size)
+                else:
+                    required_space = 2 * max(target_size_32, target_size_64)
+                # A downloaded 32-bit target is already reflected in the current `avail`.
+                downloaded_required_space = required_space - target_size_32
+            else:
+                image = node_images.get((pod, node), '')
+                if not image.endswith('.bin'):
+                    manual_nodes.append([pod, node, 'Current architecture unavailable'])
+                    continue
+                target_size = target_size_64 if image.endswith('-cs_64.bin') else target_size_32
+                required_space = 2 * target_size
+                downloaded_required_space = target_size
+
+        required_space_kb = required_space / 1024.0  # partition availability is in KB
+        downloaded_required_space_kb = downloaded_required_space / 1024.0
+
         # dnldStatus == downloaded only proves the image was delivered, not that
         # extraction (which still consumes bootflash) has completed, so a downloaded
         # node is still checked, just against the smaller extraction-only requirement.
-        node_required_space_kb = downloaded_required_space_kb if node in predownloaded_nodes else required_space_kb
+        node_required_space_kb = downloaded_required_space_kb if (pod, node) in predownloaded_nodes else required_space_kb
 
         if avail < node_required_space_kb:
             data.append([pod, node, round(avail / 1024.0, 2), round(node_required_space_kb / 1024.0, 2)])
 
-    if not data:
+    if manual_nodes:
+        recommended_action += (
+            " Verify the current version and running image for the listed unevaluated nodes, "
+            "then rerun this check."
+        )
+        if not data:
+            result = MANUAL
+    elif not data:
         result = PASS
         msg = 'Sufficient bootflash space.'
-    return Result(result=result, msg=msg, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
+    return Result(
+        result=result, msg=msg, headers=headers, data=data,
+        unformatted_headers=["Pod-ID", "Node-ID", "Not evaluated"] if manual_nodes else [],
+        unformatted_data=manual_nodes, recommended_action=recommended_action, doc_url=doc_url,
+    )
 
 
 @check_wrapper(check_title="L3Out MTU")
@@ -5008,22 +5191,32 @@ def access_untagged_check(**kwargs):
     doc_url = 'https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations#access-untagged-port-config'
 
     faultInsts = icurl('class', 'faultInst.json?&query-target-filter=wcard(faultInst.changeSet,"native-or-untagged-encap-failure")')
-    fault_dn_regex = r"topology/pod-(?P<podid>\d+)/node-(?P<nodeid>[^/]+)/[^/]+/[^/]+/uni/epp/fv-\[uni/tn-(?P<tenant>[^/]+)/ap-(?P<app_profile>[^/]+)/epg-(?P<epg_name>[^/]+)\]/[^/]+/stpathatt-\[(?P<port>.+)\]/nwissues/fault-F0467"
+    fault_dn_regex = (
+        r"^topology/pod-(?P<podid>\d+)/node-\d+/[^/]+/[^/]+/"
+        r"uni/epp/fv-\[uni/tn-(?P<tenant>[^/]+)/ap-(?P<app_profile>[^/]+)/"
+        r"epg-(?P<epg_name>[^\]]+)\]/node-(?P<nodeid>\d+)/"
+        r"(?P<fex>ext)?stpathatt-\[(?P<port>[^\]]+)\]"
+        r"(?:-extchid-(?P<fexid>\d+))?/nwissues/fault-F0467$"
+    )
 
     if faultInsts:
         fc = faultInsts[0]['faultInst']['attributes']['code']
         for faultInst in faultInsts:
             m = re.search(fault_dn_regex, faultInst['faultInst']['attributes']['dn'])
+            if m and bool(m.group('fex')) != bool(m.group('fexid')):
+                m = None
             if m:
                 podid = m.group('podid')
                 nodeid = m.group('nodeid')
                 port = m.group('port')
+                if m.group('fexid'):
+                    port = '{} on FEX {}'.format(port, m.group('fexid'))
                 tenant = m.group('tenant')
                 app_profile = m.group('app_profile')
                 epg_name = m.group('epg_name')
                 data.append([fc, podid, nodeid, port, tenant, app_profile, epg_name, recommended_action])
             else:
-                unformatted_data.append(fc, faultInst['faultInst']['attributes']['descr'], recommended_action)
+                unformatted_data.append([fc, faultInst['faultInst']['attributes']['descr'], recommended_action])
 
     if not data and not unformatted_data:
         result = PASS
@@ -6449,7 +6642,7 @@ def _config_export_age(timestamp):
             raise ValueError("Invalid export completion timezone")
         delta = timedelta(hours=hours, minutes=minutes)
         completed = completed - delta if offset[0] == '+' else completed + delta
-    age = datetime.utcnow() - completed
+    age = utc_now() - completed
     if age.total_seconds() < 0:
         return "In the future (check APIC clock)"
     return '{}d {}h {}m'.format(age.days, age.seconds // 3600, age.seconds % 3600 // 60)
@@ -6894,9 +7087,7 @@ def service_ep_flag_bd_check(cversion, tversion, **kwargs):
             candidate_context_dns.add(ldev_dns[0] + "/lIfCtx-c-Any")
     ctx_items, oversized_contexts = query_dns(
         "vnsLIfCtx", candidate_context_dns,
-        "&query-target=self&rsp-subtree=children"
-        "&rsp-subtree-class=vnsRsLIfCtxToBD,"
-        "vnsRsLIfCtxToSvcRedirectPol,vnsRsLIfCtxToRemoteSvcRedirectPol")
+        "&query-target=self&rsp-subtree=children")
     contexts = {}
     for item in ctx_items:
         ctx = item.get("vnsLIfCtx", {})
@@ -7905,11 +8096,7 @@ def stale_dbgacEpgSummaryTask_check(tversion, **kwargs):
     if tversion and ((tversion.major1 == "6" and tversion.major2 == "1" and tversion.newer_than("6.1(5e)")) or tversion.newer_than("6.2(1g)")):
         return Result(result=NA, msg=VER_NOT_AFFECTED, doc_url=doc_url)
 
-    try:
-        from datetime import timezone 
-        threshold = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=24) 
-    except ImportError:
-        threshold = datetime.utcnow() - timedelta(hours=24) 
+    threshold = utc_now() - timedelta(hours=24)
 
     for obj in icurl("class", 'dbgacEpgSummaryTask.json?query-target-filter=eq(dbgacEpgSummaryTask.operSt,"processing")'):
         attr = obj["dbgacEpgSummaryTask"]["attributes"]
@@ -8169,7 +8356,7 @@ def collect_factory_certificate_status(username, password, fabric_nodes):
             continue
 
         try:
-            current_date = datetime.utcfromtimestamp(
+            current_date = utc_from_timestamp(
                 int(current_date_match.group("epoch"))
             )
         except (AttributeError, TypeError, ValueError, OverflowError):
