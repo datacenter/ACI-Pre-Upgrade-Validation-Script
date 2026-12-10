@@ -231,6 +231,7 @@ Items                                           | Defect       | This Script    
 [APIC Connected Port VLAN Override][d44]        | CSCwn64461   | :white_check_mark: | :no_entry_sign:
 [NX-OS IPN Multicast RPF Defect][d45]            | CSCwt59437   | :white_check_mark: | :no_entry_sign:
 [vzAny Service Graph on Stretched VRF][d46]      | CSCwt14573   | :white_check_mark: | :no_entry_sign:
+[Inband Management Custom QoS Cleanup][d47]      | CSCwh80837   | :white_check_mark: | :no_entry_sign:
 
 [d1]: #ep-announce-compatibility
 [d2]: #eventmgr-db-size-defect-susceptibility
@@ -278,6 +279,7 @@ Items                                           | Defect       | This Script    
 [d44]: #apic-connected-port-vlan-override
 [d45]: #nx-os-ipn-multicast-rpf-defect-cscwt59437
 [d46]: #vzany-service-graph-on-stretched-vrf
+[d47]: #inband-management-custom-qos-cleanup
 
 ## General Check Details
 
@@ -3106,6 +3108,14 @@ APIC internal/default plugin objects are excluded. The following legacy App Cent
 Disable these legacy applications before the upgrade and validate the corresponding native functionality afterward. For every other installed application, review its operational dependencies, disable it before upgrading, and identify a replacement for any required functionality because its App Center-hosted functionality is unavailable after the upgrade.
 
 This validation is not applicable when the current APIC release is already 6.1(2) or later, because the upgrade is no longer crossing the App Infrastructure removal boundary. See the [Cisco DC App Center notice][93] and the [ELAM Assistant native functionality guide][94].
+
+### Inband Management Custom QoS Cleanup
+
+As part of [CSCwh80837][67], upgrading to APIC 6.0(4c) or later removes unsupported custom QoS relationships (`fvRsCustQosPol`) from inband management EPGs (`mgmtInB`). Older releases automatically created these relationships. Their removal is expected cleanup and may cause management policy reprocessing. The awareness check covers target train 6.0(4) and later; the cleanup is documented from released APIC 6.0(4c).
+
+This check returns `MANUAL CHECK REQUIRED` with the EPGs to review, including default or empty policy references. It does not require fault F0467 or a deployed node association. No action is needed for this item alone beyond reviewing the expected cleanup.
+
+The separate outage-risk condition involves invalid zero management node addresses or gateways. It is evaluated by [Inband Management Policy Misconfiguration][d33] on affected source releases; that check's outage warning remains separate from this awareness result.
 
 [0]: https://github.com/datacenter/ACI-Pre-Upgrade-Validation-Script
 [1]: https://www.cisco.com/c/dam/en/us/td/docs/Website/datacenter/apicmatrix/index.html

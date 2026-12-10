@@ -9586,6 +9586,36 @@ def app_center_deprecation_check(cversion, tversion, **kwargs):
     return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
 
 
+@check_wrapper(check_title='Inband Management Custom QoS Cleanup')
+def inband_management_custom_qos_check(tversion, **kwargs):
+    result = PASS
+    headers = ["Inband EPG DN", "Custom QoS Policy"]
+    data = []
+    recommended_action = 'No action beyond review is needed for this cleanup. See Inband Management Policy Misconfiguration for the separate risk.'
+    doc_url = 'https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#inband-management-custom-qos-cleanup'
+
+    if not tversion:
+        return Result(result=MANUAL, msg=TVER_MISSING)
+
+    if tversion.older_than("6.0(4a)"):
+        return Result(result=NA, msg=VER_NOT_AFFECTED)
+
+    inband_epg_api = 'mgmtInB.json'
+    inband_epg_api += '?rsp-subtree=children&rsp-subtree-class=fvRsCustQosPol'
+    inband_epgs = icurl('class', inband_epg_api)
+    for inband_epg in inband_epgs:
+        attributes = inband_epg['mgmtInB']['attributes']
+        if 'children' in inband_epg['mgmtInB']:
+            for child in inband_epg['mgmtInB']['children']:
+                policy = child['fvRsCustQosPol']['attributes']
+                data.append([attributes['dn'], policy.get('tnQosCustomPolName', '')])
+
+    if data:
+        result = MANUAL
+
+    return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
+
+
 class CheckManager:
     """Central managing point of all checks.
     Highlevel flows:
@@ -9722,6 +9752,7 @@ class CheckManager:
         nxos_ipn_multicast_rpf_defect_check,
         vzany_svcgraph_stretched_vrf_check,
         app_center_deprecation_check,
+        inband_management_custom_qos_check,
     ]
     ssh_checks = [
         # General
