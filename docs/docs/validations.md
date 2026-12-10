@@ -231,6 +231,7 @@ Items                                           | Defect       | This Script    
 [APIC Connected Port VLAN Override][d44]        | CSCwn64461   | :white_check_mark: | :no_entry_sign:
 [NX-OS IPN Multicast RPF Defect][d45]            | CSCwt59437   | :white_check_mark: | :no_entry_sign:
 [vzAny Service Graph on Stretched VRF][d46]      | CSCwt14573   | :white_check_mark: | :no_entry_sign:
+[N9K-C9408 Invalid Port Paths][d47]              | CSCwv75165   | :white_check_mark: | :no_entry_sign:
 
 [d1]: #ep-announce-compatibility
 [d2]: #eventmgr-db-size-defect-susceptibility
@@ -278,6 +279,7 @@ Items                                           | Defect       | This Script    
 [d44]: #apic-connected-port-vlan-override
 [d45]: #nx-os-ipn-multicast-rpf-defect-cscwt59437
 [d46]: #vzany-service-graph-on-stretched-vrf
+[d47]: #n9k-c9408-invalid-port-paths
 
 ## General Check Details
 
@@ -3107,6 +3109,16 @@ Disable these legacy applications before the upgrade and validate the correspond
 
 This validation is not applicable when the current APIC release is already 6.1(2) or later, because the upgrade is no longer crossing the App Infrastructure removal boundary. See the [Cisco DC App Center notice][93] and the [ELAM Assistant native functionality guide][94].
 
+### N9K-C9408 Invalid Port Paths
+
+On N9K-C9408 switches, older releases can deploy EPG or L3Out policy to a different port when the configured Ethernet port is outside the LEM's port range. When the target switch release rejects that reference, policy deployment can fail and traffic can be interrupted. See [CSCwv75165][95].
+
+For a target APIC release of 6.3(1) or later, this check examines static EPG and L3Out path attachments, including IPN attachments. It flags physical Ethernet paths with a base port number greater than 22 on switches registered as N9K-C9408 or N9K-C9400-SW-GX2A. The check includes breakout paths and excludes port channels, vPCs and FEX paths.
+
+The script reports `FAIL - OUTAGE WARNING!!` when a matching path is configured on an active switch and `MANUAL CHECK REQUIRED` when matches are limited to inactive switches. It lists the switch state, configuration DN and target path. The check covers the port number range above 22. Valid port ranges for individual LEMs depend on the installed hardware.
+
+Verify the intended wiring and correct the listed path attachments before upgrading.
+
 [0]: https://github.com/datacenter/ACI-Pre-Upgrade-Validation-Script
 [1]: https://www.cisco.com/c/dam/en/us/td/docs/Website/datacenter/apicmatrix/index.html
 [2]: https://www.cisco.com/c/en/us/support/switches/nexus-9000-series-switches/products-release-notes-list.html
@@ -3201,3 +3213,4 @@ This validation is not applicable when the current APIC release is already 6.1(2
 [92]: https://bst.cloudapps.cisco.com/bugsearch/bug/CSCwn95571
 [93]: https://dcappcenter.cisco.com/elam-assistant.html
 [94]: https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/all/elam-assistant-user-guide/elam-assistant-user-guide/m-overview.html
+[95]: https://bst.cloudapps.cisco.com/bugsearch/bug/CSCwv75165
