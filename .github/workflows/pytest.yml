@@ -11,9 +11,20 @@ permissions:
   checks: write
 
 jobs:
-  test-py38:
+  test-py3:
+    name: test-${{ matrix.py_tag }}
     runs-on: ubuntu-latest
-    container: python:3.8.10-slim
+    container: python:${{ matrix.py_version }}-slim
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - py_version: "3.8.10"
+            py_tag: py38
+          - py_version: "3.12.3"
+            py_tag: py312
+          - py_version: "3.14.4"
+            py_tag: py314
     defaults:
       run:
         shell: bash
@@ -23,40 +34,31 @@ jobs:
       - name: Install dependencies
         run: |
           pip install --upgrade pip
-          pip install virtualenv
-          virtualenv venv38
-          source venv38/bin/activate
-          pip install -r tests/requirements-py38.txt
+          pip install -r tests/requirements-${{ matrix.py_tag }}.txt
+          pip list
       - name: Test with pytest
-        run: |
-          source venv38/bin/activate
-          pytest --junitxml=report.xml
+        run: pytest --junitxml=report.xml
       - name: Publish Test Report
         uses: mikepenz/action-junit-report@v4
         if: always()
         with:
-          check_name: py38 report
+          check_name: ${{ matrix.py_tag }} report
           report_paths: report.xml
 
   test-py27:
     runs-on: ubuntu-latest
-    container: python:2.7.11-wheezy
+    container: python:2.7.17-slim
     defaults:
       run:
         shell: bash
 
     steps:
-      # glibc on python:2.7.11 is too old for newer actions/checkout
-      - uses: actions/checkout@v1
+      - uses: actions/checkout@v4
       - name: Install dependencies
-        # pip 21.0 does not support py2 but the default pip in this container
-        # is too old and fails. Hence the pip version must be 20.3.4.
+        # pip 21.0 does not support py2. Hence the pip version must be 20.3.4.
         run: |
-          virtualenv venv27
-          source venv27/bin/activate
           pip install --trusted-host pypi.python.org --upgrade pip==20.3.4
           pip install --trusted-host pypi.python.org -r tests/requirements-py27.txt
+          pip list
       - name: Test with pytest
-        run: |
-          source venv27/bin/activate
-          pytest
+        run: pytest

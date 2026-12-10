@@ -13,17 +13,14 @@ stages:
 
 test:py27:
   stage: unit_test
-  image: python:2.7.11-slim
+  image: python:2.7.17-slim
   before_script:
-    # pip 21.0 does not support py2 but the default pip in this container
-    # is too old and fails. Hence the pip version must be 20.3.4.
+    # pip 21.0 does not support py2. Hence the pip version must be 20.3.4.
     - pip install --trusted-host pypi.python.org --upgrade pip==20.3.4
     - python --version ; pip --version
-    - pip install virtualenv
-    - virtualenv venv27
-    - source venv27/bin/activate
   script:
     - pip install -r tests/requirements-py27.txt
+    - pip list
     - pytest --junitxml=report.xml
   artifacts:
     when: always
@@ -34,32 +31,39 @@ test:py27:
       files:
         - tests/requirements-py27.txt
     paths:
-      - venv27/
       - .cache/pip
 
 
-test:py38:
+test:py3:
   stage: unit_test
-  image: python:3.8.10-slim
+  image: python:${PY_VERSION}-slim
+  parallel:
+    matrix:
+      - PY_VERSION: "3.8.10"
+        PY_TAG: py38
+      - PY_VERSION: "3.12.3"
+        PY_TAG: py312
+      - PY_VERSION: "3.14.4"
+        PY_TAG: py314
   before_script:
     - pip install --upgrade pip
     - python --version ; pip --version
-    - pip install virtualenv
-    - virtualenv venv38
-    - source venv38/bin/activate
   script:
-    - pip install -r tests/requirements-py38.txt
+    - pip install -r tests/requirements-${PY_TAG}.txt
+    - pip list
     - pytest --junitxml=report.xml
   artifacts:
     when: always
     reports:
       junit: report.xml
   cache:
+    # cache:key:files does not expand variables such as PY_TAG.
+    # $CI_JOB_NAME includes the matrix values, so each version gets its own cache.
     key:
       files:
-        - tests/requirements-py38.txt
+        - tests/requirements-py3*.txt
+      prefix: $CI_JOB_NAME
     paths:
-      - venv38/
       - .cache/pip
 
 
