@@ -133,6 +133,7 @@ Items                                         | Faults         | This Script    
 [L3Out Route Map import/export direction][c6]         | :white_check_mark: | :no_entry_sign:
 [L3Out Route Map Match Rule with missing-target][c7]  | :white_check_mark: | :no_entry_sign:
 [L3Out Loopback IP Overlap with L3Out Interfaces][c8] | :white_check_mark: | :no_entry_sign:
+[L3Out Dual-Stack HSRP Virtual MAC][c29]              | :white_check_mark: | :no_entry_sign:
 [ISIS Redistribution Metric for MPod/Msite][c9]       | :white_check_mark: | :no_entry_sign:
 [POD PTEP Overlap with External Routable TEP Pool][c27] | :white_check_mark: | :white_check_mark:
 [BGP Route-target Type for GOLF over L2EVPN][c10]     | :white_check_mark: | :no_entry_sign:
@@ -180,6 +181,7 @@ Items                                         | Faults         | This Script    
 [c26]: #host-interface-policy-set-to-auto
 [c27]: #pod-ptep-overlap-with-external-routable-tep-pool
 [c28]: #atomic-counter-configuration
+[c29]: #l3out-dual-stack-hsrp-virtual-mac
 
 ### Defect Condition Checks
 
@@ -2193,6 +2195,14 @@ Note that the overlap may happen across different L3Outs. For example, the loopb
 
 
 
+### L3Out Dual-Stack HSRP Virtual MAC
+
+IPv4 and IPv6 HSRP groups on the same routed L3Out interface or subinterface require the same explicitly configured virtual MAC. When the groups use different or default virtual MACs, recreating the configuration can prevent an HSRP group from coming up. See the [Cisco HSRP guidelines][95].
+
+This check applies when upgrading from an APIC release earlier than 6.0(2h) to 6.0(2h) or later. It compares IPv4 and IPv6 groups in the same VRF on the same routed interface, including groups in different L3Outs. For subinterfaces, it also matches the VLAN encapsulation.
+
+The script reports `MANUAL CHECK REQUIRED` for groups with different configured virtual MACs or with either virtual MAC left at its default. It lists the VRF, path, VLAN, group DNs, and virtual MACs. Review the listed pairs and configure the same explicit virtual MAC on both groups before recreating or modifying the configuration.
+
 ### ISIS Redistribution Metric for MPod/Msite
 
 ISIS Redistribution Metric is used when a spine redistributes routes from another pod or site into local underlay network (ISIS). If this metric is not set to less than 63, traffic disruption may occur with an upgrade of spine swithces.
@@ -3201,3 +3211,4 @@ This validation is not applicable when the current APIC release is already 6.1(2
 [92]: https://bst.cloudapps.cisco.com/bugsearch/bug/CSCwn95571
 [93]: https://dcappcenter.cisco.com/elam-assistant.html
 [94]: https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/all/elam-assistant-user-guide/elam-assistant-user-guide/m-overview.html
+[95]: https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/6x/l3-configuration/cisco-apic-layer-3-networking-configuration-guide-62x/g_hsrp/hsrp-guidelines-and-imitation.html
