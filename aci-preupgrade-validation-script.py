@@ -9586,6 +9586,82 @@ def app_center_deprecation_check(cversion, tversion, **kwargs):
     return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
 
 
+@check_wrapper(check_title="Attached-Host BGP Redistribution Route Map")
+def am_bgp_redistribution_empty_match_check(tversion, fabric_nodes, **kwargs):
+    result = MANUAL
+    headers = ['Leaf', 'Running Version', 'VRF', 'Address Family', 'Route Map', 'Sequence', 'Reason']
+    data = []
+    recommended_action = (
+        'Review the deployed attached-host route map and the routes it admits. Configure explicit prefix '
+        'matches for routes that must remain advertised after upgrade.'
+    )
+    doc_url = 'https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#attached-host-bgp-redistribution-route-map'
+
+    if not tversion:
+        return Result(result=MANUAL, msg=TVER_MISSING)
+
+    target_fixed = '6.2(1f)' if tversion.major_version == '6.2' else '6.1(2f)'
+    if not tversion.patch1.isalpha() or tversion.older_than(target_fixed):
+        return Result(result=NA, msg=VER_NOT_AFFECTED)
+
+    leaf_versions = {}
+    pre_feature_leaves = set()
+    fixed_leaves = set()
+    for node in fabric_nodes:
+        attrs = node['fabricNode']['attributes']
+        if attrs['role'] != 'leaf':
+            continue
+        leaf_dn = attrs['dn']
+        leaf_versions[leaf_dn] = attrs.get('version') or 'Unknown'
+        try:
+            version = AciVersion(leaf_versions[leaf_dn])
+        except ValueError:
+            continue
+        if not version.patch1.isalpha():
+            continue
+        source_fixed = '6.2(1f)' if version.major_version == '6.2' else '6.1(2f)'
+        if version.older_than('5.0(1k)'):
+            pre_feature_leaves.add(leaf_dn)
+        elif not version.older_than(source_fixed):
+            fixed_leaves.add(leaf_dn)
+    if leaf_versions and set(leaf_versions) == pre_feature_leaves:
+        return Result(result=NA, msg=VER_NOT_AFFECTED)
+    excluded_leaves = pre_feature_leaves | fixed_leaves
+
+    references = defaultdict(set)
+    api = 'bgpInterLeakP.json?query-target-filter=eq(bgpInterLeakP.proto,"am")'
+    dn_regex = r'^(topology/pod-\d+/node-\d+)/sys/bgp/inst/dom-([^/]+)/af-([^/]+)/'
+    for interleak in icurl('class', api, page_size=1000):
+        attrs = interleak['bgpInterLeakP']['attributes']
+        name = attrs['rtMap']
+        if not re.match(r'^imp-ctx-bgp-am-interleak-\d+$', name):
+            continue
+        leaf_dn, vrf, family = re.match(dn_regex, attrs['dn']).groups()
+        if leaf_dn not in excluded_leaves:
+            references[(leaf_dn, vrf, name)].add(family)
+
+    for (leaf_dn, vrf, name), families in sorted(references.items()):
+        row = [leaf_dn, leaf_versions.get(leaf_dn, 'Unknown'), vrf, ', '.join(sorted(families)), name]
+        api = leaf_dn + '/sys/rpm/rtmap-' + name + '.json?rsp-subtree=full'
+        entries = []
+        for rule in icurl('mo', api):
+            for child in rule['rtmapRule'].get('children', []):
+                if 'rtmapEntry' in child:
+                    entries.append(child['rtmapEntry'])
+        if not entries:
+            data.append(row + ['-', 'Deployed route map could not be evaluated'])
+        for entry in entries:
+            attrs = entry['attributes']
+            children = entry.get('children', [])
+            if attrs['action'] == 'permit' and len(children) == 1 and 'rtmapMatchRtMetric' in children[0]:
+                if children[0]['rtmapMatchRtMetric']['attributes']['metric'] == '0':
+                    data.append(row + [attrs['order'], 'Permit sequence matches only metric 0'])
+
+    if not data:
+        result = NA if leaf_versions and set(leaf_versions) == excluded_leaves else PASS
+    return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
+
+
 class CheckManager:
     """Central managing point of all checks.
     Highlevel flows:
@@ -9722,6 +9798,7 @@ class CheckManager:
         nxos_ipn_multicast_rpf_defect_check,
         vzany_svcgraph_stretched_vrf_check,
         app_center_deprecation_check,
+        am_bgp_redistribution_empty_match_check,
     ]
     ssh_checks = [
         # General
