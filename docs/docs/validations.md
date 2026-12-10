@@ -231,6 +231,7 @@ Items                                           | Defect       | This Script    
 [APIC Connected Port VLAN Override][d44]        | CSCwn64461   | :white_check_mark: | :no_entry_sign:
 [NX-OS IPN Multicast RPF Defect][d45]            | CSCwt59437   | :white_check_mark: | :no_entry_sign:
 [vzAny Service Graph on Stretched VRF][d46]      | CSCwt14573   | :white_check_mark: | :no_entry_sign:
+[Multi-Pod Unicast and Data Plane TEP Conflict][d47] | CSCwo72430   | :white_check_mark: | :no_entry_sign:
 
 [d1]: #ep-announce-compatibility
 [d2]: #eventmgr-db-size-defect-susceptibility
@@ -278,6 +279,7 @@ Items                                           | Defect       | This Script    
 [d44]: #apic-connected-port-vlan-override
 [d45]: #nx-os-ipn-multicast-rpf-defect-cscwt59437
 [d46]: #vzany-service-graph-on-stretched-vrf
+[d47]: #multi-pod-unicast-tep-and-data-plane-tep-conflict
 
 ## General Check Details
 
@@ -3107,6 +3109,16 @@ Disable these legacy applications before the upgrade and validate the correspond
 
 This validation is not applicable when the current APIC release is already 6.1(2) or later, because the upgrade is no longer crossing the App Infrastructure removal boundary. See the [Cisco DC App Center notice][93] and the [ELAM Assistant native functionality guide][94].
 
+### Multi-Pod Unicast TEP and Data Plane TEP Conflict
+
+When the Unicast TEP and Data Plane TEP share an IPv4 address in a Pod Connection Profile, removing the Unicast TEP can stop the spine from advertising EVPN prefixes to remote pods. Starting with APIC release 6.1(4h), APIC rejects configuring the same address for both TEPs. See [CSCwo72430][95].
+
+For a target release of 6.1(4h) or later, the check compares pairs of IPv4 TEP host addresses within each profile. It reports the profile DN, pod ID and TEP addresses when they match, even if fault F1425 is absent. A matching pair produces an outage warning when the affected pod and another pod both have active spines. The check requests manual review for a match without confirmed inter-pod exposure, multiple entries of the same TEP type, or an empty address in a profile with both TEP types.
+
+The script normalizes a switch-format target such as `16.1(4h)` to the corresponding APIC release `6.1(4h)` for this comparison.
+
+Move any conflicting Unicast TEP to a distinct, non-overlapping address during a maintenance window and verify inter-pod EVPN advertisements.
+
 [0]: https://github.com/datacenter/ACI-Pre-Upgrade-Validation-Script
 [1]: https://www.cisco.com/c/dam/en/us/td/docs/Website/datacenter/apicmatrix/index.html
 [2]: https://www.cisco.com/c/en/us/support/switches/nexus-9000-series-switches/products-release-notes-list.html
@@ -3201,3 +3213,4 @@ This validation is not applicable when the current APIC release is already 6.1(2
 [92]: https://bst.cloudapps.cisco.com/bugsearch/bug/CSCwn95571
 [93]: https://dcappcenter.cisco.com/elam-assistant.html
 [94]: https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/all/elam-assistant-user-guide/elam-assistant-user-guide/m-overview.html
+[95]: https://bst.cloudapps.cisco.com/bugsearch/bug/CSCwo72430
