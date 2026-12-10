@@ -9586,6 +9586,72 @@ def app_center_deprecation_check(cversion, tversion, **kwargs):
     return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
 
 
+@check_wrapper(check_title="Multi-Pod Unicast TEP and Data Plane TEP Conflict")
+def pod_unicast_tep_dataplane_tep_conflict_check(tversion, fabric_nodes, **kwargs):
+    result = PASS
+    headers = ["Pod Connection Profile DN", "Pod", "Data Plane TEP", "Unicast TEP", "Assessment"]
+    data = []
+    recommended_action = (
+        "Review the listed Pod Connection Profiles. Move any conflicting Unicast TEP to a distinct, "
+        "non-overlapping address during a maintenance window and verify inter-pod EVPN advertisements."
+    )
+    doc_url = 'https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#multi-pod-unicast-tep-and-data-plane-tep-conflict'
+
+    if not tversion:
+        return Result(result=MANUAL, msg=TVER_MISSING)
+    if tversion.older_than("6.1(4h)"):
+        return Result(result=NA, msg=VER_NOT_AFFECTED)
+
+    spine_pods = set()
+    for node in fabric_nodes:
+        attr = node['fabricNode']['attributes']
+        if attr['role'] != 'spine' or attr['fabricSt'] != 'active':
+            continue
+        match = re.match(r'^' + node_regex + r'$', attr['dn'])
+        if match:
+            spine_pods.add(match.group('pod'))
+
+    pod_profiles = icurl('class', 'fvPodConnP.json?rsp-subtree=children&rsp-subtree-class=fvIp,fvExtRoutableUcastConnP')
+    for profile in pod_profiles:
+        profile = profile['fvPodConnP']
+        attr = profile['attributes']
+        pod = attr.get('id', '')
+        addresses = {'fvIp': [], 'fvExtRoutableUcastConnP': []}
+        for child in profile.get('children', []):
+            for classname in addresses:
+                if classname in child:
+                    addresses[classname].append(child[classname]['attributes'].get('addr') or '')
+
+        dataplane_teps = addresses['fvIp']
+        unicast_teps = addresses['fvExtRoutableUcastConnP']
+        if not dataplane_teps or not unicast_teps:
+            continue
+
+        if len(dataplane_teps) != 1 or len(unicast_teps) != 1:
+            assessment = "Multiple TEPs of the same type"
+        else:
+            dataplane_ip = dataplane_teps[0].split('/')[0]
+            unicast_ip = unicast_teps[0].split('/')[0]
+            if ':' in dataplane_ip or ':' in unicast_ip:
+                continue
+            if not dataplane_ip or not unicast_ip:
+                assessment = "Missing TEP address"
+            elif dataplane_ip != unicast_ip:
+                continue
+            elif pod in spine_pods and len(spine_pods) > 1:
+                result = FAIL_O
+                assessment = "Shared TEP with active spines in multiple pods"
+            else:
+                assessment = "Shared TEP with unconfirmed inter-pod exposure"
+
+        if result == PASS:
+            result = MANUAL
+        data.append([attr['dn'], pod, ', '.join(dataplane_teps), ', '.join(unicast_teps), assessment])
+
+    return Result(result=result, headers=headers, data=data,
+                  recommended_action=recommended_action, doc_url=doc_url)
+
+
 class CheckManager:
     """Central managing point of all checks.
     Highlevel flows:
@@ -9722,6 +9788,7 @@ class CheckManager:
         nxos_ipn_multicast_rpf_defect_check,
         vzany_svcgraph_stretched_vrf_check,
         app_center_deprecation_check,
+        pod_unicast_tep_dataplane_tep_conflict_check,
     ]
     ssh_checks = [
         # General
