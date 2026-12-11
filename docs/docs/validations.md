@@ -231,6 +231,7 @@ Items                                           | Defect       | This Script    
 [APIC Connected Port VLAN Override][d44]        | CSCwn64461   | :white_check_mark: | :no_entry_sign:
 [NX-OS IPN Multicast RPF Defect][d45]            | CSCwt59437   | :white_check_mark: | :no_entry_sign:
 [vzAny Service Graph on Stretched VRF][d46]      | CSCwt14573   | :white_check_mark: | :no_entry_sign:
+[Standby APIC Check][d47]                       | CSCwx56537   | :white_check_mark: | :no_entry_sign:
 
 [d1]: #ep-announce-compatibility
 [d2]: #eventmgr-db-size-defect-susceptibility
@@ -278,6 +279,7 @@ Items                                           | Defect       | This Script    
 [d44]: #apic-connected-port-vlan-override
 [d45]: #nx-os-ipn-multicast-rpf-defect-cscwt59437
 [d46]: #vzany-service-graph-on-stretched-vrf
+[d47]: #standby-apic-check-cscwx56537
 
 ## General Check Details
 
@@ -3093,6 +3095,14 @@ The graph instance may be scoped to a VRF, a tenant, or globally (`uni`). Tenant
 
 Recommended action: Migrate the vzAny service graph configuration to NDO before upgrade using brownfield import. NDO 4.2(3e) or later is required for vzAny PBR support on stretched VRFs. This is tracked under [CSCwt14573][91].
 
+### Standby APIC Check (CSCwx56537)
+
+Due to [CSCwx56537][95], when upgrading from a pre-6.2 release to 6.2(1a) or later, if `acidiag avread` reports more than 3 standby APICs (lines showing `standby=YES`), the upgrade's `standby_check` hook fails. The upgrading APIC retries and then moves to a failed status, and the remaining APICs are left stuck in an `upgrade in progress` state.
+
+This check applies only when the target version is 6.2(1a) or later and runs `acidiag avread | grep "standby=YES" | wc -l` on the CLI. A count of 3 or fewer is normal and passes. A count greater than 3 returns `FAIL - UPGRADE FAILURE!!`.
+
+There is currently no workaround. Contact Cisco TAC to reduce the number of standby APICs to 3 or fewer before upgrading.
+
 ### App Center deprecation when crossing 6.1(2)
 
 Starting with APIC release 6.1(2), App Center and its applications can no longer be hosted on APIC because the APIC App Infrastructure is removed. When an upgrade crosses from a release before 6.1(2) to 6.1(2) or later, this check inventories all installed App Center applications, including inactive applications, and returns `MANUAL CHECK REQUIRED` when any are found.
@@ -3201,3 +3211,4 @@ This validation is not applicable when the current APIC release is already 6.1(2
 [92]: https://bst.cloudapps.cisco.com/bugsearch/bug/CSCwn95571
 [93]: https://dcappcenter.cisco.com/elam-assistant.html
 [94]: https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/all/elam-assistant-user-guide/elam-assistant-user-guide/m-overview.html
+[95]: https://bst.cloudapps.cisco.com/bugsearch/bug/CSCwx56537
