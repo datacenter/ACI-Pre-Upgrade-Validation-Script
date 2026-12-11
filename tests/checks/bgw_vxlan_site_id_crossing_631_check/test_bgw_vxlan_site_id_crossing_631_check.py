@@ -5,7 +5,7 @@ import pytest
 
 script = importlib.import_module("aci-preupgrade-validation-script")
 
-test_function = "bgw_vxlansiteid_prereq_check"
+test_function = "bgw_vxlan_site_id_crossing_631_check"
 
 bgw_set_query = "vxlanBgwSet.json"
 vxlan_site_query = "vxlanSite.json"

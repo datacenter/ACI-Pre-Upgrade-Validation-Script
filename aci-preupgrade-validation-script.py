@@ -4484,12 +4484,12 @@ def isis_redis_metric_mpod_msite_check(**kwargs):
     return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
 
 
-@check_wrapper(check_title="BGW vxlanSiteId prerequisite for upgrade to 6.3(1)+")
-def bgw_vxlansiteid_prereq_check(cversion, tversion, **kwargs):
+@check_wrapper(check_title="BGW VXLAN Site ID when crossing 6.3(1)")
+def bgw_vxlan_site_id_crossing_631_check(cversion, tversion, **kwargs):
     result = PASS
     headers = ["Current Version", "Target Version", "BGW Set", "VXLAN Site"]
     data = []
-    doc_url = 'https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#bgw-vxlansiteid-prerequisite-for-upgrade-to-631'
+    doc_url = 'https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#bgw-vxlan-site-id-when-crossing-631'
     recommended_action = (
         "Border Gateway Set is configured but the VXLAN Site config is missing. Upgrading to 6.3(1)+ without it will break BGW functionality. "
         "Configure VXLAN Site (MO `vxlanSite`) before the upgrade."
@@ -9712,7 +9712,6 @@ class CheckManager:
         l3out_overlapping_loopback_check,
         intersight_upgrade_status_check,
         isis_redis_metric_mpod_msite_check,
-        bgw_vxlansiteid_prereq_check,
         pod_ptep_routable_pool_overlap_check,
         bgp_golf_route_target_type_check,
         docker0_subnet_overlap_check,
@@ -9730,6 +9729,7 @@ class CheckManager:
         consumer_vzany_shared_services_check,
         pg_and_shared_svc_contract_check,
         atomic_counter_check,
+        bgw_vxlan_site_id_crossing_631_check,
 
         # Bugs
         ep_announce_check,
