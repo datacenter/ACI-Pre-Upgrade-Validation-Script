@@ -4487,9 +4487,14 @@ def isis_redis_metric_mpod_msite_check(**kwargs):
 @check_wrapper(check_title="BGW vxlanSiteId prerequisite for upgrade to 6.3(1)+")
 def bgw_vxlansiteid_prereq_check(cversion, tversion, **kwargs):
     result = PASS
-    headers = ["Current Version", "Target Version", "BGW Deployment", "vxlanSiteId Status", "Detected vxlanSite id(s)"]
+    headers = ["Current Version", "Target Version", "BGW Set", "VXLAN Site"]
     data = []
     doc_url = 'https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#bgw-vxlansiteid-prerequisite-for-upgrade-to-631'
+    recommended_action = (
+        "Border Gateway Set is configured but the VXLAN Site config is missing. Upgrading to 6.3(1)+ without it will break BGW functionality. "
+        "Configure VXLAN Site (MO `vxlanSite`) before the upgrade."
+    )
+    recommended_action_611 = " Note that the current version 6.1(1) requires an intermediate upgrade to 6.1(2)+ before proceeding to 6.3(1)+ to configure VXLAN Site."
 
     if not cversion:
         return Result(result=MANUAL, msg=CVER_MISSING, doc_url=doc_url)
@@ -4497,50 +4502,33 @@ def bgw_vxlansiteid_prereq_check(cversion, tversion, **kwargs):
     if not tversion:
         return Result(result=MANUAL, msg=TVER_MISSING, doc_url=doc_url)
 
-    if tversion.older_than("6.3(1a)"):
+    # Relevant only to 6.1/6.2 -> 6.3(1)+ upgrade path
+    if not (
+        (cversion.major_version == "6.1" or cversion.major_version == "6.2")
+        and tversion.newer_than("6.3(1a)")
+    ):
         return Result(result=NA, msg=VER_NOT_AFFECTED, doc_url=doc_url)
 
-    # Scope: special handling for 6.1(1), and generic enforcement for 6.1(2)+.
-    source_is_611 = (cversion.major1 == "6" and cversion.major2 == "1" and cversion.maint == "1")
-    source_is_612_or_higher = not cversion.older_than("6.1(2a)")
-    if not source_is_611 and not source_is_612_or_higher:
-        return Result(result=NA, msg=VER_NOT_AFFECTED, doc_url=doc_url)
+    # special handling is required for 6.1(1)
+    source_is_611 = cversion.simple_version == "6.1(1)"
+    if source_is_611:
+        recommended_action += recommended_action_611
 
     bgw_sets = icurl('class', 'vxlanBgwSet.json')
-    bgw_configured = bool(bgw_sets)
-    if not bgw_configured:
+    if not bgw_sets:
         return Result(result=PASS, doc_url=doc_url)
 
-    if source_is_611:
-        data.append([str(cversion), str(tversion), "Configured", "Not Configured", "<missing vxlanSite>"])
-        return Result(
-            result=FAIL_O,
-            headers=headers,
-            data=data,
-            recommended_action=(
-                "Direct upgrade from 6.1(1) to 6.3(1)+ with BGW configured can break BGW functionality until "
-                "vxlanSite is configured. Upgrade to 6.1(2)+ first, configure vxlanSite, and then proceed to 6.3(1)+, "
-                "or upgrade to 6.3(1)+ and immediately configure vxlanSite."
-            ),
-            doc_url=doc_url,
-        )
-
-    try:
+    vxlan_sites = []
+    if not source_is_611:
         vxlan_sites = icurl('class', 'vxlanSite.json')
-    except OldVerClassNotFound:
-        # Older object models can miss vxlanSite entirely; treat as missing site ID.
-        vxlan_sites = []
+
     if not vxlan_sites:
-        # Treat missing vxlanSite MO as effectively missing site ID.
-        data.append([str(cversion), str(tversion), "Configured", "Not Configured", "<missing vxlanSite>"])
+        data.append([str(cversion), str(tversion), "Configured", "Not Configured"])
         return Result(
             result=FAIL_O,
             headers=headers,
             data=data,
-            recommended_action=(
-                "BGW is configured but vxlanSite is missing. Upgrading to the target version can break BGW functionality. "
-                "Configure vxlanSite before the upgrade."
-            ),
+            recommended_action=recommended_action,
             doc_url=doc_url,
         )
 
