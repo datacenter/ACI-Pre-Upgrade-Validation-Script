@@ -152,6 +152,7 @@ Items                                         | Faults         | This Script    
 [Preferred Group Shared Service Provider][c25]        | :white_check_mark: | :no_entry_sign:
 [Host interface policy set to auto][c26]              | :white_check_mark: | :no_entry_sign:
 [Atomic Counter Configuration][c28]                   | :white_check_mark: | :no_entry_sign:
+[BGW vxlanSiteId prerequisite for upgrade to 6.3(1)+][c29] | :white_check_mark: | :no_entry_sign:
 
 [c1]: #vpc-paired-leaf-switches
 [c2]: #overlapping-vlan-pool
@@ -180,6 +181,7 @@ Items                                         | Faults         | This Script    
 [c26]: #host-interface-policy-set-to-auto
 [c27]: #pod-ptep-overlap-with-external-routable-tep-pool
 [c28]: #atomic-counter-configuration
+[c29]: #bgw-vxlansiteid-prerequisite-for-upgrade-to-631
 
 ### Defect Condition Checks
 
@@ -2504,6 +2506,30 @@ This check evaluates atomic counter configuration in the following order:
 3. **Configuration rollback review:** The check also counts `dbgacEpToEp` policies. A nonzero count prompts manual review of endpoint references across tenants and VRFs before the maintenance window because affected configurations can prevent a successful rollback. Presence alone does not establish that a policy has unsupported references or that rollback will fail. The affected APIC release is not yet established.
 
 When a target version is not supplied, the deprecation gate cannot be evaluated. The scalability and rollback checks still run, and the result calls out the missing target version.
+
+
+### BGW vxlanSiteId prerequisite for upgrade to 6.3(1)+
+
+This check validates an upgrade path to 6.3(1)+ when Border Gateway (BGW) VXLAN configuration is present.
+
+The check considers BGW VXLAN deployment present when `vxlanBgwSet` exists.
+
+If `vxlanBgwSet` is absent, the check reports **PASS** with no BGW deployment found.
+
+When BGW VXLAN deployment is present, the check inspects `vxlanSite.id`:
+
+1. If the `vxlanSite` object is absent, the check reports **FAIL - OUTAGE WARNING** for affected source versions.
+2. If `vxlanSite.id` is configured (valid range `1-65535`), the check reports **PASS**.
+
+Version applicability:
+
+1. Target version must be 6.3(1)+.
+2. Source version must be 6.1(1x) or later (including 6.3(1)+).
+
+Recommended actions differ by source train when `vxlanSite` is missing:
+
+1. **6.1(1x) source:** upgrade to 6.1(2)+ first, configure `vxlanSite`, then proceed to 6.3(1)+; or upgrade to 6.3(1)+ and immediately configure `vxlanSite`.
+2. **6.1(2)+ / 6.2.x / 6.3(1)+ source:** configure `vxlanSite` before proceeding with the upgrade.
 
 
 ## Defect Check Details
