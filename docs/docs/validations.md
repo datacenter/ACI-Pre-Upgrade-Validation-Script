@@ -152,6 +152,7 @@ Items                                         | Faults         | This Script    
 [Preferred Group Shared Service Provider][c25]        | :white_check_mark: | :no_entry_sign:
 [Host interface policy set to auto][c26]              | :white_check_mark: | :no_entry_sign:
 [Atomic Counter Configuration][c28]                   | :white_check_mark: | :no_entry_sign:
+[BGW VXLAN Site ID when corssing 6.3(1)][c29]         | :white_check_mark: | :no_entry_sign:
 
 [c1]: #vpc-paired-leaf-switches
 [c2]: #overlapping-vlan-pool
@@ -180,6 +181,7 @@ Items                                         | Faults         | This Script    
 [c26]: #host-interface-policy-set-to-auto
 [c27]: #pod-ptep-overlap-with-external-routable-tep-pool
 [c28]: #atomic-counter-configuration
+[c29]: #bgw-vxlan-site-id-when-crossing-631
 
 ### Defect Condition Checks
 
@@ -2504,6 +2506,44 @@ This check evaluates atomic counter configuration in the following order:
 3. **Configuration rollback review:** The check also counts `dbgacEpToEp` policies. A nonzero count prompts manual review of endpoint references across tenants and VRFs before the maintenance window because affected configurations can prevent a successful rollback. Presence alone does not establish that a policy has unsupported references or that rollback will fail. The affected APIC release is not yet established.
 
 When a target version is not supplied, the deprecation gate cannot be evaluated. The scalability and rollback checks still run, and the result calls out the missing target version.
+
+
+### BGW VXLAN Site ID when crossing 6.3(1)
+
+When Border Gateway (BGW) switches are upgraded to 6.3(1)+, they will stop functioning if VXLAN Site ID is not configured through the VXLAN Site config (MO `vxlanSite`) for BGW. Users must configure it before upgrading to 6.3(1)+.
+
+This rule validates that BGW is configured with a VXLAN Site ID specifically for the upgrade from 6.1/6.2 to 6.3+ because 6.1 and 6.2 have a risk of running functional BGW without a VXLAN Site ID.
+
+!!! Tip "What is VXLAN Site ID for?"
+    `vxlanSite` was introduced in 6.1(2) to define the VXLAN Site ID of the local fabric.
+    The VXLAN Site ID is used for Route Distinguisher (RD) in BGP EVPN for BGW to uniquely identify RDs from each fabric participating in the BGW Multi-Site.
+    In 6.1(1) specifically in which VXLAN Site ID config was not available yet, the switch node ID was used for the BGW RD.
+
+!!! Tip "How can BGW be deployed without the VXLAN Site config?"
+    Since 6.1(2), new BGW switches will not be functional unless VXLAN Site ID is configured. As a result, BGW is almost always configured with a VXLAN Site ID.
+    However, if BGW was deployed while running 6.1(1), that doesn't support VXLAN Site ID config yet, and is upgraded to 6.1(2)+, BGW keeps functioning on 6.1(2)+ without the VXLAN Site ID.
+    This is to allow users to configure VXLAN Site ID after BGW is upgraded to the version that supports the configuration.
+
+    Starting from 6.3(1), this behavior was changed and BGW stops functioning after the upgrade if VXLAN Site ID is not configured.
+
+The check considers BGW VXLAN deployment present when Border Gateway Set (MO `vxlanBgwSet`) exists.
+
+If `vxlanBgwSet` is absent, the check reports **PASS** with no BGW deployment found.
+
+When BGW VXLAN deployment is present, the check inspects `vxlanSite`:
+
+1. If the `vxlanSite` object is absent, the check reports **FAIL - OUTAGE WARNING** for affected source versions.
+2. If `vxlanSite.id` is configured (valid range `1-65535`), the check reports **PASS**.
+
+Version applicability:
+
+1. Target version must be 6.3(1)+.
+2. Source version must be 6.1(x) or 6.2(x).
+
+Recommended actions differ by source train when `vxlanSite` is missing:
+
+1. **6.1(1x) source:** upgrade to 6.1(2)+ first, configure `vxlanSite`, then proceed to 6.3(1)+.
+2. **6.1(2)+ / 6.2.x source:** configure `vxlanSite` before proceeding with the upgrade.
 
 
 ## Defect Check Details
