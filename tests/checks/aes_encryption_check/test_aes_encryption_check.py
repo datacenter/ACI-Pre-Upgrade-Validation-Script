@@ -28,12 +28,7 @@ def default_export_history(icurl_outputs):
 
 @pytest.fixture
 def fixed_time(monkeypatch):
-    class FixedDatetime(datetime):
-        @classmethod
-        def utcnow(cls):
-            return cls(2026, 10, 2, 14, 0, 0)
-
-    monkeypatch.setattr(script, "datetime", FixedDatetime)
+    monkeypatch.setattr(script, "utc_now", lambda: datetime(2026, 10, 2, 14, 0, 0))
 
 
 @pytest.mark.parametrize(

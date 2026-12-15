@@ -1,4 +1,4 @@
-# Addtional modules installed on APIC versions with py2.7
+# Additional modules installed on APIC versions with py2.7
 # APIC uses pexpect 2.3 which is no longer available in pypi
 pexpect == 2.4  
 
@@ -8,7 +8,7 @@ jinja2==2.11.3
 pyyaml==5.4.1
 
 
-# Depencencies
+# Dependencies
 atomicwrites==1.4.1
 attrs==21.4.0
 backports.functools-lru-cache==1.6.5
