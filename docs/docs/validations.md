@@ -3095,6 +3095,20 @@ The graph instance may be scoped to a VRF, a tenant, or globally (`uni`). Tenant
 
 Recommended action: Migrate the vzAny service graph configuration to NDO before upgrade using brownfield import. NDO 4.2(3e) or later is required for vzAny PBR support on stretched VRFs. This is tracked under [CSCwt14573][91].
 
+### App Center deprecation when crossing 6.1(2)
+
+Starting with APIC release 6.1(2), App Center and its applications can no longer be hosted on APIC because the APIC App Infrastructure is removed. When an upgrade crosses from a release before 6.1(2) to 6.1(2) or later, this check inventories all installed App Center applications, including inactive applications, and returns `MANUAL CHECK REQUIRED` when any are found.
+
+APIC internal/default plugin objects are excluded. The following legacy App Center packages are reported as having equivalent functionality native in APIC 6.1(2) or later:
+
+* `Cisco_PreUpgradeValidator` — Pre-Upgrade Validator
+* `Cisco_NIBASE` — Nexus Insights Cloud Connector
+* `Cisco_ElamAssistant` — ELAM Assistant
+
+Disable these legacy applications before the upgrade and validate the corresponding native functionality afterward. For every other installed application, review its operational dependencies, disable it before upgrading, and identify a replacement for any required functionality because its App Center-hosted functionality is unavailable after the upgrade.
+
+This validation is not applicable when the current APIC release is already 6.1(2) or later, because the upgrade is no longer crossing the App Infrastructure removal boundary. See the [Cisco DC App Center notice][93] and the [ELAM Assistant native functionality guide][94].
+
 ### ESG Service EPG Selector Consistency
 
 Service EPGs that use the same L4-L7 device and the same bridge domain are deployed with one pcTag, even when they belong to different contracts or service graphs. APIC requires all of them to be selected by the same ESG, or by none. Otherwise, it raises faults F1690 (`lifctx-should-have-same-esg`) and F0758 on the service graph instance. A graph instance with these faults goes to `failed-to-apply`, and further changes for that graph are not deployed to the switches until the faults are resolved.
@@ -3109,21 +3123,6 @@ Service EPGs that use the same L4-L7 device and the same bridge domain are deplo
 This check reports graphs that fail to apply after 6.3(1) because of the ESG validation fix due to [CSCwv51642][95].
 
 **Recommended Action:** Before upgrading, ensure all Service EPGs sharing the same device and BD have identical ESG selectors (either all have the same one or none have any). Verify that service graphs are applied without F1690 or F0758 faults.
-
-
-### App Center deprecation when crossing 6.1(2)
-
-Starting with APIC release 6.1(2), App Center and its applications can no longer be hosted on APIC because the APIC App Infrastructure is removed. When an upgrade crosses from a release before 6.1(2) to 6.1(2) or later, this check inventories all installed App Center applications, including inactive applications, and returns `MANUAL CHECK REQUIRED` when any are found.
-
-APIC internal/default plugin objects are excluded. The following legacy App Center packages are reported as having equivalent functionality native in APIC 6.1(2) or later:
-
-* `Cisco_PreUpgradeValidator` — Pre-Upgrade Validator
-* `Cisco_NIBASE` — Nexus Insights Cloud Connector
-* `Cisco_ElamAssistant` — ELAM Assistant
-
-Disable these legacy applications before the upgrade and validate the corresponding native functionality afterward. For every other installed application, review its operational dependencies, disable it before upgrading, and identify a replacement for any required functionality because its App Center-hosted functionality is unavailable after the upgrade.
-
-This validation is not applicable when the current APIC release is already 6.1(2) or later, because the upgrade is no longer crossing the App Infrastructure removal boundary. See the [Cisco DC App Center notice][93] and the [ELAM Assistant native functionality guide][94].
 
 [0]: https://github.com/datacenter/ACI-Pre-Upgrade-Validation-Script
 [1]: https://www.cisco.com/c/dam/en/us/td/docs/Website/datacenter/apicmatrix/index.html

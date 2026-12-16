@@ -9535,6 +9535,57 @@ def vzany_svcgraph_stretched_vrf_check(cversion, tversion, **kwargs):
                   recommended_action=recommended_action, doc_url=doc_url)
 
 
+@check_wrapper(check_title="App Center deprecation when crossing 6.1(2)")
+def app_center_deprecation_check(cversion, tversion, **kwargs):
+    headers = ["Application", "Application ID", "Status", "Upgrade Impact", "Recommended Action"]
+    data = []
+    recommended_action = (
+        'Review every installed App Center application before upgrading. Disable legacy applications '
+        'before upgrade and confirm the required replacement or native workflow.'
+    )
+    doc_url = "https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#app-center-deprecation-when-crossing-612"
+
+    if not tversion:
+        return Result(result=NA, msg=TVER_MISSING, doc_url=doc_url)
+    if not crosses_app_center_deprecation(cversion, tversion):
+        return Result(result=NA, msg=VER_NOT_AFFECTED, doc_url=doc_url)
+
+    internal_app_dns = {
+        'pluginContr/plugin-Cisco_IntersightDC',
+        'pluginContr/plugin-Cisco_NIALite',
+        'pluginContr/plugin-Cisco_ApicVision',
+    }
+    native_app_dns = {
+        'pluginContr/plugin-Cisco_PreUpgradeValidator',
+        'pluginContr/plugin-Cisco_NIBASE',
+        'pluginContr/plugin-Cisco_ElamAssistant',
+    }
+    native_impact = 'App Infrastructure is removed; equivalent functionality is native in APIC 6.1(2) or later.'
+    native_action = 'Disable the legacy App Center application before upgrade and validate the native feature after upgrade.'
+    removed_impact = 'App Infrastructure is removed; this application functionality is unavailable after upgrade.'
+    removed_action = 'Review operational dependencies, disable the application before upgrade, and identify a replacement for any required functionality.'
+
+    ap_plugins = icurl('class', 'apPlugin.json')
+    for ap_plugin in ap_plugins:
+        attributes = ap_plugin['apPlugin']['attributes']
+        dn = attributes.get('dn', '')
+        if dn in internal_app_dns:
+            continue
+        name = attributes.get('name', dn)
+        plugin_status = attributes.get('pluginSt', 'unknown')
+        app_id = dn.rsplit('plugin-', 1)[-1] if 'plugin-' in dn else dn
+        if dn in native_app_dns:
+            impact = native_impact
+            action = native_action
+        else:
+            impact = removed_impact
+            action = removed_action
+        data.append([name, app_id, plugin_status, impact, action])
+
+    result = MANUAL if data else PASS
+    return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
+
+
 @check_wrapper(check_title='ESG Service EPG Selector Consistency')
 def esg_lifctx_selector_consistency_check(cversion, tversion, **kwargs):
     """Report graphs that fail to apply after 6.3(1) because of the ESG validation fix (CSCwv51642)."""
@@ -9551,9 +9602,9 @@ def esg_lifctx_selector_consistency_check(cversion, tversion, **kwargs):
     if not tversion:
         return Result(result=MANUAL, msg=TVER_MISSING, doc_url=doc_url)
 
-    # The ESG Service EPG selector exists from 5.2(4), and both LIfCtx legs are validated from 6.3(1)
-    # (CSCwv51642). Current versions 6.3(1) or later are checked too: an affected graph stays applied until
-    # it is re-rendered, and the upgrade can trigger the re-render.
+    # The ESG Service EPG selector exists from 5.2(4), but we only check one leg before 6.3.1.
+    # (CSCwv51642). Current versions 6.3(1) or later check both legs: an affected graph stays applied.
+    # Upgrade can trigger the re-render and these graphs will be failed to apply.
     if cversion.older_than("5.2(4a)") or tversion.older_than("6.3(1a)"):
         return Result(result=NA, msg=VER_NOT_AFFECTED, doc_url=doc_url)
 
@@ -9722,57 +9773,6 @@ def esg_lifctx_selector_consistency_check(cversion, tversion, **kwargs):
             doc_url=doc_url,
         )
     return Result(result=PASS, doc_url=doc_url)
-
-
-@check_wrapper(check_title="App Center deprecation when crossing 6.1(2)")
-def app_center_deprecation_check(cversion, tversion, **kwargs):
-    headers = ["Application", "Application ID", "Status", "Upgrade Impact", "Recommended Action"]
-    data = []
-    recommended_action = (
-        'Review every installed App Center application before upgrading. Disable legacy applications '
-        'before upgrade and confirm the required replacement or native workflow.'
-    )
-    doc_url = "https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#app-center-deprecation-when-crossing-612"
-
-    if not tversion:
-        return Result(result=NA, msg=TVER_MISSING, doc_url=doc_url)
-    if not crosses_app_center_deprecation(cversion, tversion):
-        return Result(result=NA, msg=VER_NOT_AFFECTED, doc_url=doc_url)
-
-    internal_app_dns = {
-        'pluginContr/plugin-Cisco_IntersightDC',
-        'pluginContr/plugin-Cisco_NIALite',
-        'pluginContr/plugin-Cisco_ApicVision',
-    }
-    native_app_dns = {
-        'pluginContr/plugin-Cisco_PreUpgradeValidator',
-        'pluginContr/plugin-Cisco_NIBASE',
-        'pluginContr/plugin-Cisco_ElamAssistant',
-    }
-    native_impact = 'App Infrastructure is removed; equivalent functionality is native in APIC 6.1(2) or later.'
-    native_action = 'Disable the legacy App Center application before upgrade and validate the native feature after upgrade.'
-    removed_impact = 'App Infrastructure is removed; this application functionality is unavailable after upgrade.'
-    removed_action = 'Review operational dependencies, disable the application before upgrade, and identify a replacement for any required functionality.'
-
-    ap_plugins = icurl('class', 'apPlugin.json')
-    for ap_plugin in ap_plugins:
-        attributes = ap_plugin['apPlugin']['attributes']
-        dn = attributes.get('dn', '')
-        if dn in internal_app_dns:
-            continue
-        name = attributes.get('name', dn)
-        plugin_status = attributes.get('pluginSt', 'unknown')
-        app_id = dn.rsplit('plugin-', 1)[-1] if 'plugin-' in dn else dn
-        if dn in native_app_dns:
-            impact = native_impact
-            action = native_action
-        else:
-            impact = removed_impact
-            action = removed_action
-        data.append([name, app_id, plugin_status, impact, action])
-
-    result = MANUAL if data else PASS
-    return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
 
 
 class CheckManager:
