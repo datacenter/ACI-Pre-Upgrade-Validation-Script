@@ -3101,6 +3101,8 @@ Due to [CSCwx56537][95], when upgrading from a pre-6.2 release to 6.2(1a) or lat
 
 This check applies only when the target version is 6.2(1a) or later and runs `acidiag avread | grep "standby=YES" | wc -l` on the CLI. A count of 3 or fewer is normal and passes. A count greater than 3 returns `FAIL - UPGRADE FAILURE!!`.
 
+If the script cannot confirm the `acidiag avread` collection completed cleanly, it returns `MANUAL CHECK REQUIRED` rather than trusting a count. In that case, review the raw `acidiag avread` output on APIC1 yourself before counting: a `grep "standby=YES" | wc -l` pipeline reflects only the exit status of `wc -l`, so it can print `0` even when `acidiag avread` itself failed or returned incomplete output. Contact Cisco TAC if the output can't be verified.
+
 There is currently no workaround. Contact Cisco TAC to reduce the number of standby APICs to 3 or fewer before upgrading.
 
 ### App Center deprecation when crossing 6.1(2)

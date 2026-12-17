@@ -10,7 +10,7 @@ script = importlib.import_module("aci-preupgrade-validation-script")
 log = logging.getLogger(__name__)
 dir = os.path.dirname(os.path.abspath(__file__))
 
-test_function = "standby_apic_check_cscwx56537"
+test_function = "standby_apic_check"
 
 AVREAD_CMD = "acidiag avread"
 
@@ -25,10 +25,25 @@ avread_standby_0 = "\n".join(read_data(dir, "avread_standby_0.json")) + "\n"
 avread_standby_3 = "\n".join(read_data(dir, "avread_standby_3.json")) + "\n"
 avread_standby_4 = "\n".join(read_data(dir, "avread_standby_4.json")) + "\n"
 avread_unparseable = "\n".join(read_data(dir, "avread_unparseable.json")) + "\n"
+avread_header_prompt_only = "\n".join(read_data(dir, "avread_header_prompt_only.json")) + "\n"
+avread_inline_command_error = "\n".join(read_data(dir, "avread_inline_command_error.json")) + "\n"
+avread_truncated_standby_marker = "\n".join(read_data(dir, "avread_truncated_standby_marker.json")) + "\n"
 
 
 def conn_cmds_for(output, address="10.0.0.1"):
     return {address: [{"cmd": AVREAD_CMD, "output": output, "exception": None}]}
+
+
+def assert_manual_count_guidance(recommended_action):
+    """MANUAL guidance must tell the operator to verify the raw output before counting
+    (not just trust a `grep | wc -l` pipeline, which can print `0` even when `acidiag avread`
+    failed or returned incomplete output) and to contact Cisco TAC if it can't be verified."""
+    assert "raw `acidiag avread` output" in recommended_action
+    assert "before counting" in recommended_action
+    assert "Cisco TAC" in recommended_action
+    assert "standby=YES" in recommended_action
+    assert "Cisco TAC" in recommended_action
+    assert "standby=YES" in recommended_action
 
 
 @pytest.mark.parametrize(
@@ -137,5 +152,62 @@ def test_unparseable_avread_output(run_check, mock_conn):
     )
     assert result.result == script.MANUAL
     assert result.msg == ""
-    assert result.data == [["1", "apic1", "-", "acidiag avread returned no recognizable output"]]
-    assert "standby=YES" in result.recommended_action
+    assert result.data == [
+        ["1", "apic1", "-", "acidiag avread returned no appliance records; standby count could not be verified"]
+    ]
+    assert_manual_count_guidance(result.recommended_action)
+
+
+# --- Regression cases: incomplete/corrupted `acidiag avread` transcripts must never be
+# --- silently treated as a confirmed PASS. See PR review on #530.
+
+@pytest.mark.parametrize("conn_cmds", [conn_cmds_for(avread_header_prompt_only)])
+def test_header_with_no_appliance_records_is_manual(run_check, mock_conn):
+    """A `Cluster of N` header and a prompt alone (no appliance rows) must not satisfy the guard."""
+    result = run_check(
+        tversion=script.AciVersion("6.2(1a)"),
+        fabric_nodes=fabric_nodes,
+        username="fake_username",
+        password="fake_password",
+    )
+    assert result.result == script.MANUAL
+    assert result.msg == ""
+    assert result.data == [
+        ["1", "apic1", "-", "acidiag avread returned no appliance records; standby count could not be verified"]
+    ]
+    assert_manual_count_guidance(result.recommended_action)
+
+
+@pytest.mark.parametrize("conn_cmds", [conn_cmds_for(avread_inline_command_error)])
+def test_inline_command_error_is_error(run_check, mock_conn):
+    """An appliance row followed by an inline command/connection error must not be trusted as a count."""
+    result = run_check(
+        tversion=script.AciVersion("6.2(1a)"),
+        fabric_nodes=fabric_nodes,
+        username="fake_username",
+        password="fake_password",
+    )
+    assert result.result == script.ERROR
+    assert result.data == [
+        ["1", "apic1", "-", "acidiag avread output is incomplete or indicates a command/connection error"]
+    ]
+
+
+@pytest.mark.parametrize("conn_cmds", [conn_cmds_for(avread_truncated_standby_marker)])
+def test_truncated_standby_marker_is_manual_not_pass(run_check, mock_conn):
+    """A truncated `standby=YES` marker (e.g. cut mid-token) must not silently undercount to PASS."""
+    result = run_check(
+        tversion=script.AciVersion("6.3(1a)"),
+        fabric_nodes=fabric_nodes,
+        username="fake_username",
+        password="fake_password",
+    )
+    assert result.result == script.MANUAL
+    assert result.msg == ""
+    assert result.data == [
+        ["1", "apic1", "-",
+         "acidiag avread contains a truncated or malformed appliance record; "
+         "standby count could not be verified"]
+    ]
+    assert_manual_count_guidance(result.recommended_action)
+
