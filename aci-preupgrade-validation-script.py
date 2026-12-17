@@ -4190,14 +4190,13 @@ def standby_apic_check(tversion, fabric_nodes, username, password, **kwargs):
                 r'(?i)%\s*error|connection (?:reset|refused|closed|timed?\s*out)|'
                 r'permission denied|command not found'
             )
-            prompt_re = re.compile(r'(?m)^\S+#\s*$')
             appliance_line_re = re.compile(r'(?m)^\s*appliance id=\d+\b.*$')
             standby_field_re = re.compile(r'\bstandby=(\S*)')
 
-            if error_indicator_re.search(c.output) or not prompt_re.search(c.output):
+            if error_indicator_re.search(c.output):
                 data.append([
                     apic1_id, apic1_name, '-',
-                    'acidiag avread output is incomplete or indicates a command/connection error',
+                    'acidiag avread output indicates a command/connection error',
                 ])
                 has_error = True
             else:

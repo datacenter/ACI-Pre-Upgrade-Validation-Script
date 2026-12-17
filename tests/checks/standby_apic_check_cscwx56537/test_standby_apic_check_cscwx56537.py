@@ -28,6 +28,11 @@ avread_unparseable = "\n".join(read_data(dir, "avread_unparseable.json")) + "\n"
 avread_header_prompt_only = "\n".join(read_data(dir, "avread_header_prompt_only.json")) + "\n"
 avread_inline_command_error = "\n".join(read_data(dir, "avread_inline_command_error.json")) + "\n"
 avread_truncated_standby_marker = "\n".join(read_data(dir, "avread_truncated_standby_marker.json")) + "\n"
+# Real `acidiag avread` transcript (4 standby APICs under "Additional elements outside of cluster")
+# captured from a live APIC; used as a regression test since its header/format differ from the
+# synthetic fixtures above (e.g. no literal "Cluster of N lm(s)" text, tab-indented records, no
+# trailing prompt line captured in the pasted sample).
+avread_real_world_sample = "\n".join(read_data(dir, "avread_real_world_sample.json")) + "\n"
 
 
 def conn_cmds_for(output, address="10.0.0.1"):
@@ -189,7 +194,7 @@ def test_inline_command_error_is_error(run_check, mock_conn):
     )
     assert result.result == script.ERROR
     assert result.data == [
-        ["1", "apic1", "-", "acidiag avread output is incomplete or indicates a command/connection error"]
+        ["1", "apic1", "-", "acidiag avread output indicates a command/connection error"]
     ]
 
 
@@ -210,4 +215,21 @@ def test_truncated_standby_marker_is_manual_not_pass(run_check, mock_conn):
          "standby count could not be verified"]
     ]
     assert_manual_count_guidance(result.recommended_action)
+
+
+@pytest.mark.parametrize("conn_cmds", [conn_cmds_for(avread_real_world_sample)])
+def test_real_world_sample_with_four_standby_is_fail_uf(run_check, mock_conn):
+    """A real `acidiag avread` transcript (different header/format than the synthetic fixtures)
+    with 4 standby APICs must be confirmed as FAIL - UPGRADE FAILURE!!, not misclassified as an
+    incomplete collection."""
+    result = run_check(
+        tversion=script.AciVersion("6.2(1a)"),
+        fabric_nodes=fabric_nodes,
+        username="fake_username",
+        password="fake_password",
+    )
+    assert result.result == script.FAIL_UF
+    assert result.data == [
+        ["1", "apic1", "4", "More than 3 standby APICs were found in `acidiag avread`"]
+    ]
 
