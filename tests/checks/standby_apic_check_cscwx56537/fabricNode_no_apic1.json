@@ -1,0 +1,22 @@
+[
+  {
+    "fabricNode": {
+      "attributes": {
+        "id": "2",
+        "name": "apic2",
+        "role": "controller",
+        "address": "10.0.0.2"
+      }
+    }
+  },
+  {
+    "fabricNode": {
+      "attributes": {
+        "id": "3",
+        "name": "apic3",
+        "role": "controller",
+        "address": "10.0.0.3"
+      }
+    }
+  }
+]

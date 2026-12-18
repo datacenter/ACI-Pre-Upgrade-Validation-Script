@@ -4142,6 +4142,120 @@ def standby_apic_disk_space_check(**kwargs):
     return Result(result=result, msg=msg, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
 
 
+# Connection Based Check
+@check_wrapper(check_title="Standby APIC Check (CSCwx56537)")
+def standby_apic_check(tversion, fabric_nodes, username, password, **kwargs):
+    result = PASS
+    headers = ["APIC ID", "APIC Name", "Standby Count", "Finding"]
+    data = []
+    recommended_action = ''
+    doc_url = 'https://datacenter.github.io/ACI-Pre-Upgrade-Validation-Script/validations/#standby-apic-check-cscwx56537'
+    max_standby_apics = 3
+
+    if not tversion:
+        return Result(result=MANUAL, msg=TVER_MISSING, doc_url=doc_url)
+    if tversion.older_than("6.2(1a)"):
+        return Result(result=NA, msg=VER_NOT_AFFECTED, doc_url=doc_url)
+
+    apics = [node for node in fabric_nodes if node["fabricNode"]["attributes"]["role"] == "controller"]
+    if not apics:
+        return Result(result=ERROR, msg="No APIC records found.", doc_url=doc_url)
+
+    apic1_candidates = [apic for apic in apics if apic["fabricNode"]["attributes"]["id"] == "1"]
+    if not apic1_candidates:
+        return Result(result=ERROR, msg="APIC1 record not found in fabric node inventory.", doc_url=doc_url)
+
+    apic1_attrs = apic1_candidates[0]["fabricNode"]["attributes"]
+    apic1_id = apic1_attrs["id"]
+    apic1_name = apic1_attrs.get("name", "apic1")
+    apic1_addr = apic1_attrs.get("address")
+
+    has_error = False
+    has_manual = False
+    if not apic1_addr:
+        data.append([apic1_id, apic1_name, '-', 'Unable to determine the APIC1 controller address'])
+        has_error = True
+    else:
+        try:
+            c = Connection(apic1_addr)
+            c.username = username
+            c.password = password
+            c.log = LOG_FILE
+            c.connect()
+            c.cmd("acidiag avread")
+        except Exception as e:
+            data.append([apic1_id, apic1_name, '-', 'acidiag avread via ssh failed due to:{}'.format(str(e))])
+            has_error = True
+        else:
+            error_indicator_re = re.compile(
+                r'(?i)%\s*error|connection (?:reset|refused|closed|timed?\s*out)|'
+                r'permission denied|command not found'
+            )
+            appliance_line_re = re.compile(r'(?m)^\s*appliance id=\d+\b.*$')
+            standby_field_re = re.compile(r'\bstandby=(\S*)')
+
+            if error_indicator_re.search(c.output):
+                data.append([
+                    apic1_id, apic1_name, '-',
+                    'acidiag avread output indicates a command/connection error',
+                ])
+                has_error = True
+            else:
+                appliance_lines = appliance_line_re.findall(c.output)
+                if not appliance_lines:
+                    data.append([
+                        apic1_id, apic1_name, '-',
+                        'acidiag avread returned no appliance records; standby count could not be verified',
+                    ])
+                    has_manual = True
+                else:
+                    standby_count = 0
+                    malformed = False
+                    for line in appliance_lines:
+                        standby_match = standby_field_re.search(line)
+                        if not standby_match:
+                            continue
+                        standby_value = standby_match.group(1)
+                        if standby_value == "YES":
+                            standby_count += 1
+                        elif standby_value != "NO":
+                            malformed = True
+                    if malformed:
+                        data.append([
+                            apic1_id, apic1_name, '-',
+                            'acidiag avread contains a truncated or malformed appliance record; '
+                            'standby count could not be verified',
+                        ])
+                        has_manual = True
+                    elif standby_count > max_standby_apics:
+                        data.append([
+                            apic1_id,
+                            apic1_name,
+                            str(standby_count),
+                            'More than {} standby APICs were found in `acidiag avread`'.format(max_standby_apics),
+                        ])
+
+    if has_manual:
+        result = MANUAL
+        recommended_action = (
+            'Manually review the raw `acidiag avread` output on APIC1 before counting. '
+            'If the output is incomplete or cannot be verified, contact Cisco TAC for guidance. '
+            'Otherwise, confirm the number of standby=YES entries is {} or fewer before upgrading.'
+        ).format(max_standby_apics)
+    elif has_error:
+        result = ERROR
+    elif data:
+        result = FAIL_UF
+        recommended_action = (
+            'Due to CSCwx56537, upgrading with more than {} standby APICs reported as "standby=YES" in '
+            '`acidiag avread` causes the upgrade `standby_check` hook to fail and leaves the remaining '
+            'APICs stuck in "upgrade in progress". There is currently no workaround. Contact Cisco TAC '
+            'and reduce the number of standby APICs to {} or fewer before upgrading.'
+        ).format(max_standby_apics, max_standby_apics)
+
+    return Result(result=result, headers=headers, data=data, recommended_action=recommended_action, doc_url=doc_url)
+
+
 @check_wrapper(check_title="Remote Leaf Compatibility")
 def r_leaf_compatibility_check(tversion, fabric_nodes, **kwargs):
     result = PASS
@@ -9796,6 +9910,7 @@ class CheckManager:
         # Bugs
         observer_db_size_check,
         multipod_modular_spine_bootscript_check,
+        standby_apic_check,
     ]
     cli_checks = [
         # General

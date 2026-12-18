@@ -1,0 +1,11 @@
+[
+  "acidiag avread",
+  "Cluster of 3 lm(s), 3 are commissioned, Thu Dec 10 12:00:00 2026",
+  "appliance id=1    address=10.0.0.1  tep address=10.0.0.0/16 routable address=0.0.0.0 oob address=10.1.1.1/24 version=6.1(1a) lm(t):z(2026-12-10T12:00:00.000+00:00)  chassisId=aaaaaaaa-0000-0000-0000-000000000001",
+  "appliance id=2    address=10.0.0.2  tep address=10.0.0.0/16 routable address=0.0.0.0 oob address=10.1.1.2/24 version=6.1(1a) lm(t):z(2026-12-10T12:00:00.000+00:00)  chassisId=aaaaaaaa-0000-0000-0000-000000000002",
+  "appliance id=3    address=10.0.0.3  tep address=10.0.0.0/16 routable address=0.0.0.0 oob address=10.1.1.3/24 version=6.1(1a) lm(t):z(2026-12-10T12:00:00.000+00:00)  chassisId=aaaaaaaa-0000-0000-0000-000000000003",
+  "appliance id=21   address=0.0.0.0  tep address=0.0.0.0/16 routable address=0.0.0.0 oob address=0.0.0.0/0 version=  lm(t):z(2026-12-10T12:00:00.000+00:00)  chassisId= active=NO health=1 standby=YES",
+  "appliance id=22   address=0.0.0.0  tep address=0.0.0.0/16 routable address=0.0.0.0 oob address=0.0.0.0/0 version=  lm(t):z(2026-12-10T12:00:00.000+00:00)  chassisId= active=NO health=1 standby=YES",
+  "appliance id=23   address=0.0.0.0  tep address=0.0.0.0/16 routable address=0.0.0.0 oob address=0.0.0.0/0 version=  lm(t):z(2026-12-10T12:00:00.000+00:00)  chassisId= active=NO health=1 standby=YES",
+  "apic1#"
+]

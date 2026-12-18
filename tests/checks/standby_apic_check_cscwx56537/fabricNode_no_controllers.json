@@ -1,0 +1,12 @@
+[
+  {
+    "fabricNode": {
+      "attributes": {
+        "id": "101",
+        "name": "leaf101",
+        "role": "leaf",
+        "address": "10.0.0.101"
+      }
+    }
+  }
+]
