@@ -1,0 +1,122 @@
+[
+  {
+    "vnsLDevCtx": {
+      "attributes": {
+        "dn": "uni/tn-coke/ldevCtx-c-l3Ctrct-g-L3Graph-n-FW",
+        "ctrctNameOrLbl": "l3Ctrct",
+        "graphNameOrLbl": "L3Graph",
+        "nodeNameOrLbl": "FW"
+      }
+    }
+  },
+  {
+    "vnsLDevCtx": {
+      "attributes": {
+        "dn": "uni/tn-coke/ldevCtx-c-lbCtrct-g-LBGraph-n-LB",
+        "ctrctNameOrLbl": "lbCtrct",
+        "graphNameOrLbl": "LBGraph",
+        "nodeNameOrLbl": "LB"
+      }
+    }
+  },
+  {
+    "vnsLDevCtx": {
+      "attributes": {
+        "dn": "uni/tn-coke/ldevCtx-c-webCtrct-g-WebGraph-n-FW",
+        "ctrctNameOrLbl": "webCtrct",
+        "graphNameOrLbl": "WebGraph",
+        "nodeNameOrLbl": "FW"
+      }
+    }
+  },
+  {
+    "vnsLDevCtx": {
+      "attributes": {
+        "dn": "uni/tn-coke/ldevCtx-c-webCtrct-g-WebGraph-n-FW-1",
+        "ctrctNameOrLbl": "webCtrct",
+        "graphNameOrLbl": "WebGraph",
+        "nodeNameOrLbl": "FW-1"
+      }
+    }
+  },
+  {
+    "vnsLDevCtx": {
+      "attributes": {
+        "dn": "uni/tn-coke/ldevCtx-c-webCtrct-g-WebGraph-n-FW-n-2",
+        "ctrctNameOrLbl": "webCtrct",
+        "graphNameOrLbl": "WebGraph",
+        "nodeNameOrLbl": "FW-n-2"
+      }
+    }
+  },
+  {
+    "vnsLDevCtx": {
+      "attributes": {
+        "dn": "uni/tn-coke/ldevCtx-c-webCtrct-g-red-g-WebGraph-n-FW",
+        "ctrctNameOrLbl": "webCtrct-g-red",
+        "graphNameOrLbl": "WebGraph",
+        "nodeNameOrLbl": "FW"
+      }
+    }
+  },
+  {
+    "vnsLDevCtx": {
+      "attributes": {
+        "dn": "uni/tn-coke/ldevCtx-c-webCtrct_e2-g-WebGraph-n-FW",
+        "ctrctNameOrLbl": "webCtrct_e2",
+        "graphNameOrLbl": "WebGraph",
+        "nodeNameOrLbl": "FW"
+      }
+    }
+  },
+  {
+    "vnsLDevCtx": {
+      "attributes": {
+        "dn": "uni/tn-coke/ldevCtx-c-webCtrct_e2-g-WebGraph-n-FW-1",
+        "ctrctNameOrLbl": "webCtrct_e2",
+        "graphNameOrLbl": "WebGraph",
+        "nodeNameOrLbl": "FW-1"
+      }
+    }
+  },
+  {
+    "vnsLDevCtx": {
+      "attributes": {
+        "dn": "uni/tn-coke/ldevCtx-c-webCtrct_e3-g-WebGraph-n-FW",
+        "ctrctNameOrLbl": "webCtrct_e3",
+        "graphNameOrLbl": "WebGraph",
+        "nodeNameOrLbl": "FW"
+      }
+    }
+  },
+  {
+    "vnsLDevCtx": {
+      "attributes": {
+        "dn": "uni/tn-coke/ldevCtx-c-webCtrct_e3-g-WebGraph-n-FW-1",
+        "ctrctNameOrLbl": "webCtrct_e3",
+        "graphNameOrLbl": "WebGraph",
+        "nodeNameOrLbl": "FW-1"
+      }
+    }
+  },
+  {
+    "vnsLDevCtx": {
+      "attributes": {
+        "dn": "uni/tn-tnA/ldevCtx-c-sharedCtrct1-g-WebGraph-n-FW",
+        "ctrctNameOrLbl": "sharedCtrct1",
+        "graphNameOrLbl": "WebGraph",
+        "nodeNameOrLbl": "FW"
+      }
+    }
+  },
+  {
+    "vnsLDevCtx": {
+      "attributes": {
+        "dn": "uni/tn-tnA/ldevCtx-c-sharedCtrct2-g-WebGraph-n-FW",
+        "ctrctNameOrLbl": "sharedCtrct2",
+        "graphNameOrLbl": "WebGraph",
+        "nodeNameOrLbl": "FW"
+      }
+    }
+  }
+]

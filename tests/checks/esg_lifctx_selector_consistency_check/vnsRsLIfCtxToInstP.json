@@ -1,0 +1,10 @@
+[
+  {
+    "vnsRsLIfCtxToInstP": {
+      "attributes": {
+        "dn": "uni/tn-coke/ldevCtx-c-l3Ctrct-g-L3Graph-n-FW/lIfCtx-c-consumer/rsLIfCtxToInstP",
+        "tDn": "uni/tn-coke/out-L3Out/instP-ext"
+      }
+    }
+  }
+]
