@@ -9645,7 +9645,10 @@ def esg_lifctx_selector_consistency_check(cversion, tversion, **kwargs):
     lifctx_bd = {}
     for rs in icurl("class", "vnsRsLIfCtxToBD.json"):
         attrs = rs["vnsRsLIfCtxToBD"]["attributes"]
-        lifctx_bd[attrs["dn"].rsplit("/rsLIfCtxToBD", 1)[0]] = attrs.get("tDn", "")
+        lifctx_dn = attrs["dn"].rsplit("/rsLIfCtxToBD", 1)[0]
+        if not lifctx_dn.rsplit("/", 1)[-1].startswith("lIfCtx-c-"):
+            continue
+        lifctx_bd[lifctx_dn] = attrs.get("tDn", "")
 
     lifctx_ldev = {}
     ldevctx_lifctxs = defaultdict(set)

@@ -49,6 +49,9 @@ vnsLDevCtx = "vnsLDevCtx.json"
 #   vnsRsLIfCtxToLIf_shared.json       ldevCtx-c-sharedCtrct2-g-WebGraph-n-FW, both using the tn-common device
 #                                      lDevVip-SharedFW with tn-common BDs SharedExtBD (consumer) and
 #                                      SharedIntBD (provider)
+#   vnsRsLIfCtxToBD_hints.json         base + BD relations of graph hints on FWExtBD, which have no device relation:
+#                                      AbsFConn-consumer/lIfHint, FConnInst-consumer/lIfHint and
+#                                      FConnInst-consumer/lIfHintInst
 #   vnsRsLIfCtxToBD_unexpected.json,   base + uni/tn-coke/ldevCtx-unexpected, a DN that is not in the
 #   vnsRsLIfCtxToLIf_unexpected.json   ldevCtx-c-<contract>-g-<graph>-n-<node> format, with a consumer on
 #                                      FW + FWExtBD and a provider on FW + FWIntBD
@@ -422,6 +425,34 @@ def rows(esgs):
             "6.3(1b)",
             script.MANUAL,
             [[lifctx("l3Ctrct", "consumer", "L3Graph"), "BD"]],
+            [],
+        ),
+        # Graph hints (lIfHint, lIfHintInst) on the selected BD FWExtBD are not Service EPGs -> ignored, PASS
+        (
+            outputs("fvLIfCtxSelector_all_same.json", to_bd="vnsRsLIfCtxToBD_hints.json"),
+            "6.1(2f)",
+            "6.3(1b)",
+            script.PASS,
+            [],
+            [],
+        ),
+        # Same hints with a real mismatch (_one) -> the three FAIL_O rows only, no missing-device rows
+        (
+            outputs("fvLIfCtxSelector_one.json", to_bd="vnsRsLIfCtxToBD_hints.json"),
+            "6.1(2f)",
+            "6.3(1b)",
+            script.FAIL_O,
+            rows([("coke:sap:svc", "-"), ("-", "coke:sap:svc"), ("-", "coke:sap:svc")]),
+            [],
+        ),
+        # Same hints with an empty device response: real connectors on FWExtBD are listed, hints are not -> MANUAL
+        (
+            outputs("fvLIfCtxSelector_one.json", to_bd="vnsRsLIfCtxToBD_hints.json", to_lif="empty.json"),
+            "6.1(2f)",
+            "6.3(1b)",
+            script.MANUAL,
+            sorted([[lifctx(c, "consumer"), "Device"] for c in ("webCtrct", "webCtrct_e2", "webCtrct_e3")]
+                   + [[lifctx("lbCtrct", "consumer", "LBGraph", "LB"), "Device"]]),
             [],
         ),
         # Fix 5: Node name FW-1 contains a hyphen -> parsed into data
