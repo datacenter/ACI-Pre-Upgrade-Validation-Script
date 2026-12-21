@@ -251,7 +251,7 @@ def rows(esgs):
             rows([("coke:sap:svc", "-"), ("-", "coke:sap:svc"), ("-", "coke:sap:svc")]),
             [["uni/tn-coke/ldevCtx-unexpected/lIfCtx-c-consumer", "FW", "coke:FWExtBD", "-", "coke:sap:svc"]],
         ),
-        # Fix 1: Selector with missing matchLIfCtxDn — recovered from selector DN -> same FAIL_O as _one
+        # Fix 1: Selector with missing matchLIfCtxDn - recovered from selector DN -> same FAIL_O as _one
         (
             outputs("fvLIfCtxSelector_one_no_matchdn.json"),
             "6.1(2f)",
@@ -297,7 +297,7 @@ def rows(esgs):
             [[lifctx("webCtrct_e3", "consumer"), "BD"]],
             [],
         ),
-        # Fix 2: Selected LIfCtx has empty BD tDn — cannot evaluate, MANUAL instead of PASS
+        # Fix 2: Selected LIfCtx has empty BD tDn - cannot evaluate, MANUAL instead of PASS
         (
             outputs("fvLIfCtxSelector_one.json", to_bd="vnsRsLIfCtxToBD_missing_target.json"),
             "6.1(2f)",
@@ -306,7 +306,7 @@ def rows(esgs):
             [[lifctx("webCtrct", "consumer"), "BD"]],
             [],
         ),
-        # Fix 2: Selected LIfCtx has empty LIf tDn — cannot evaluate, MANUAL instead of PASS
+        # Fix 2: Selected LIfCtx has empty LIf tDn - cannot evaluate, MANUAL instead of PASS
         (
             outputs("fvLIfCtxSelector_one.json", to_lif="vnsRsLIfCtxToLIf_missing_target.json"),
             "6.1(2f)",
@@ -315,7 +315,7 @@ def rows(esgs):
             [[lifctx("webCtrct", "consumer"), "Device"]],
             [],
         ),
-        # Fix 2: Empty vnsRsLIfCtxToBD response — the selected Service EPG and every Service EPG on its device FW
+        # Fix 2: Empty vnsRsLIfCtxToBD response - the selected Service EPG and every Service EPG on its device FW
         # have no BD -> MANUAL; the LB Service EPGs do not share the device and are not listed
         (
             outputs("fvLIfCtxSelector_one.json", to_bd="empty.json"),
@@ -326,7 +326,7 @@ def rows(esgs):
                    for conn in ("consumer", "provider")),
             [],
         ),
-        # Fix 2: Empty vnsRsLIfCtxToLIf response — the selected Service EPG and every Service EPG on its BD FWExtBD
+        # Fix 2: Empty vnsRsLIfCtxToLIf response - the selected Service EPG and every Service EPG on its BD FWExtBD
         # have no device -> MANUAL; Service EPGs on other BDs are not listed
         (
             outputs("fvLIfCtxSelector_one.json", to_lif="empty.json"),
@@ -357,7 +357,7 @@ def rows(esgs):
             [],
             [],
         ),
-        # Fix 3: Duplicate consumer rows in vnsRsLIfCtxToLIf — deduplicated, provider still found -> FAIL_O
+        # Fix 3: Duplicate consumer rows in vnsRsLIfCtxToLIf - deduplicated, provider still found -> FAIL_O
         (
             outputs("fvLIfCtxSelector_provider_only.json", to_lif="vnsRsLIfCtxToLIf_dup_consumer.json"),
             "6.1(2f)",
@@ -370,7 +370,7 @@ def rows(esgs):
             ],
             [],
         ),
-        # Fix 4: Same ESG name in different app profiles — qualified names distinguish them -> FAIL_O
+        # Fix 4: Same ESG name in different app profiles - qualified names distinguish them -> FAIL_O
         (
             outputs("fvLIfCtxSelector_same_esg_name.json"),
             "6.1(2f)",
