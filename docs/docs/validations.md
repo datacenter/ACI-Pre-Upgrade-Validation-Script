@@ -233,6 +233,7 @@ Items                                           | Defect       | This Script    
 [APIC Connected Port VLAN Override][d44]        | CSCwn64461   | :white_check_mark: | :no_entry_sign:
 [NX-OS IPN Multicast RPF Defect][d45]            | CSCwt59437   | :white_check_mark: | :no_entry_sign:
 [vzAny Service Graph on Stretched VRF][d46]      | CSCwt14573   | :white_check_mark: | :no_entry_sign:
+[ESG Service EPG Selector Consistency][d47]      | CSCwv51642   | :white_check_mark: | :no_entry_sign:
 
 [d1]: #ep-announce-compatibility
 [d2]: #eventmgr-db-size-defect-susceptibility
@@ -280,6 +281,7 @@ Items                                           | Defect       | This Script    
 [d44]: #apic-connected-port-vlan-override
 [d45]: #nx-os-ipn-multicast-rpf-defect-cscwt59437
 [d46]: #vzany-service-graph-on-stretched-vrf
+[d47]: #esg-service-epg-selector-consistency
 
 ## General Check Details
 
@@ -3148,6 +3150,21 @@ Disable these legacy applications before the upgrade and validate the correspond
 
 This validation is not applicable when the current APIC release is already 6.1(2) or later, because the upgrade is no longer crossing the App Infrastructure removal boundary. See the [Cisco DC App Center notice][93] and the [ELAM Assistant native functionality guide][94].
 
+### ESG Service EPG Selector Consistency
+
+Service EPGs that use the same L4-L7 device and the same bridge domain are deployed with one pcTag, even when they belong to different contracts or service graphs. APIC requires all of them to be selected by the same ESG, or by none. Otherwise, it raises faults F1690 (`lifctx-should-have-same-esg`) and F0758 on the service graph instance. A graph instance with these faults goes to `failed-to-apply`, and further changes for that graph are not deployed to the switches until the faults are resolved.
+
+**Version-Specific Validation ([CSCwv51642][95])**
+
+* Pre-6.3(1): Due to a bug, only one of two Service EPGs was validated, potentially leaving inconsistencies undetected.
+* 6.3(1) and Later: Both legs are now validated. Upgrading to 6.3(1)+ may trigger these faults during post-upgrade processing or the next configuration re-render.
+
+**Exclude if:** Service EPGs not attached to a BD (e.g., L3Out connectors), Service EPGs of imported devices.
+
+This check reports graphs that fail to apply after 6.3(1) because of the ESG validation fix due to [CSCwv51642][95].
+
+**Recommended Action:** Before upgrading, ensure all Service EPGs sharing the same device and BD have identical ESG selectors (either all have the same one or none have any). Verify that service graphs are applied without F1690 or F0758 faults.
+
 [0]: https://github.com/datacenter/ACI-Pre-Upgrade-Validation-Script
 [1]: https://www.cisco.com/c/dam/en/us/td/docs/Website/datacenter/apicmatrix/index.html
 [2]: https://www.cisco.com/c/en/us/support/switches/nexus-9000-series-switches/products-release-notes-list.html
@@ -3242,3 +3259,4 @@ This validation is not applicable when the current APIC release is already 6.1(2
 [92]: https://bst.cloudapps.cisco.com/bugsearch/bug/CSCwn95571
 [93]: https://dcappcenter.cisco.com/elam-assistant.html
 [94]: https://www.cisco.com/c/en/us/td/docs/dcn/aci/apic/all/elam-assistant-user-guide/elam-assistant-user-guide/m-overview.html
+[95]: https://bst.cloudapps.cisco.com/bugsearch/bug/CSCwv51642
